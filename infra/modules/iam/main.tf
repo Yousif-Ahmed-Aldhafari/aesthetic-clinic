@@ -82,3 +82,17 @@ resource "google_project_iam_member" "migrator_cloudsql" {
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.migrator_sa.email}"
 }
+
+# 4. Disaster Recovery Backup Operator Service Account
+resource "google_service_account" "backup_operator_sa" {
+  account_id   = "${var.environment}-lamssa-backup-op"
+  display_name = "Lamssa Disaster Recovery Backup Operator (${var.environment})"
+  description  = "Dedicated least-privilege identity for DR backup engine"
+}
+
+# Backup Operator permissions: read-only database backup and write to backup vault bucket
+resource "google_project_iam_member" "backup_cloudsql" {
+  project = var.project_id
+  role    = "roles/cloudsql.viewer"
+  member  = "serviceAccount:${google_service_account.backup_operator_sa.email}"
+}

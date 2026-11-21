@@ -39,9 +39,27 @@ export class KmsNotFoundError extends GoogleKmsError {
   }
 }
 
+// CRC32C (Castagnoli polynomial 0x82F63B78) lookup table
+const CRC32C_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let j = 0; j < 8; j++) {
+    c = c & 1 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1;
+  }
+  CRC32C_TABLE[i] = c >>> 0;
+}
+
+export function computeCrc32c(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i++) {
+    crc = CRC32C_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 export interface GoogleKmsTransport {
-  encrypt(keyName: string, plaintext: Buffer, aad?: Buffer): Promise<{ ciphertext: Buffer }>;
-  decrypt(keyName: string, ciphertext: Buffer, aad?: Buffer): Promise<{ plaintext: Buffer }>;
+  encrypt(keyName: string, plaintext: Buffer, aad?: Buffer): Promise<{ ciphertext: Buffer; keyVersion?: string }>;
+  decrypt(keyName: string, ciphertext: Buffer, aad?: Buffer): Promise<{ plaintext: Buffer; keyVersion?: string }>;
   getKeyStatus(keyName: string): Promise<{ state: string; protectionLevel: string }>;
 }
 
@@ -92,6 +110,47 @@ export class GoogleCloudKmsProvider implements KmsProvider {
     return `projects/${this.projectId}/locations/${this.location}/keyRings/${this.keyRing}/cryptoKeys/${cleanKey || this.defaultCryptoKey}`;
   }
 
+  private parseGoogleKmsError(keyName: string, status: number, errorText: string): Error {
+    let message = errorText;
+    let googleStatus = '';
+    try {
+      const parsed = JSON.parse(errorText);
+      if (parsed.error) {
+        message = parsed.error.message || errorText;
+        googleStatus = parsed.error.status || '';
+      }
+    } catch {
+      // Non-JSON error text
+    }
+
+    if (status === 403 || googleStatus === 'PERMISSION_DENIED') {
+      return new KmsPermissionDeniedError(keyName);
+    }
+    if (status === 404 || googleStatus === 'NOT_FOUND') {
+      return new KmsNotFoundError(keyName);
+    }
+    if (
+      status === 400 &&
+      (googleStatus === 'FAILED_PRECONDITION' ||
+        message.includes('DISABLED') ||
+        message.includes('not enabled'))
+    ) {
+      return new KmsKeyDisabledError(keyName);
+    }
+    if (
+      status === 400 &&
+      (message.includes('DESTROYED') ||
+        message.includes('REVOKED') ||
+        message.includes('DESTROY_SCHEDULED'))
+    ) {
+      return new KmsKeyRevokedError(keyName);
+    }
+    if (googleStatus === 'INVALID_ARGUMENT') {
+      return new GoogleKmsError(`Invalid argument for KMS key ${keyName}: ${message}`, 400);
+    }
+    return new GoogleKmsError(`Cloud KMS failed: HTTP ${status} - ${message}`, status);
+  }
+
   async wrapKey(keyId: string, plaintextDek: Buffer): Promise<KeyWrappingResult> {
     if (!plaintextDek || plaintextDek.length !== 32) {
       throw new GoogleKmsError('Plaintext DEK must be exactly 32 bytes (256-bit)');
@@ -129,7 +188,8 @@ export class GoogleCloudKmsProvider implements KmsProvider {
         };
       }
 
-      // Live Google Cloud KMS HTTP call
+      // Live Google Cloud KMS HTTP call with CRC32C verification
+      const plaintextCrc32c = computeCrc32c(plaintextDek);
       const url = `${this.endpoint}/v1/${keyName}:encrypt`;
       const response = await fetch(url, {
         method: 'POST',
@@ -140,20 +200,35 @@ export class GoogleCloudKmsProvider implements KmsProvider {
         body: JSON.stringify({
           plaintext: plaintextDek.toString('base64'),
           additionalAuthenticatedData: aad.toString('base64'),
+          plaintextCrc32c: { value: String(plaintextCrc32c) },
         }),
         signal: AbortSignal.timeout(5000),
       });
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
-        if (response.status === 403) throw new KmsPermissionDeniedError(keyName);
-        if (response.status === 404) throw new KmsNotFoundError(keyName);
-        if (response.status === 400 && errorText.includes('DISABLED')) throw new KmsKeyDisabledError(keyName);
-        if (response.status === 400 && (errorText.includes('DESTROYED') || errorText.includes('REVOKED'))) throw new KmsKeyRevokedError(keyName);
-        throw new GoogleKmsError(`Cloud KMS wrap failed: HTTP ${response.status} - ${errorText}`, response.status);
+        throw this.parseGoogleKmsError(keyName, response.status, errorText);
       }
 
-      const body = (await response.json()) as { ciphertext: string };
+      const body = (await response.json()) as {
+        name?: string;
+        ciphertext: string;
+        ciphertextCrc32c?: { value: string };
+        verifiedPlaintextCrc32c?: boolean;
+      };
+
+      if (body.verifiedPlaintextCrc32c === false) {
+        throw new GoogleKmsError('Google Cloud KMS indicated plaintext CRC32C checksum mismatch');
+      }
+
+      const ciphertextBuffer = Buffer.from(body.ciphertext, 'base64');
+      if (body.ciphertextCrc32c?.value) {
+        const computedCiphertextCrc = computeCrc32c(ciphertextBuffer);
+        if (computedCiphertextCrc !== Number(body.ciphertextCrc32c.value)) {
+          throw new GoogleKmsError('Google Cloud KMS ciphertext CRC32C checksum mismatch');
+        }
+      }
+
       return {
         keyId,
         wrappedKey: body.ciphertext,
@@ -193,6 +268,9 @@ export class GoogleCloudKmsProvider implements KmsProvider {
         return plaintext;
       }
 
+      const ciphertextBuffer = Buffer.from(wrapping.wrappedKey, 'base64');
+      const ciphertextCrc32c = computeCrc32c(ciphertextBuffer);
+
       const url = `${this.endpoint}/v1/${keyName}:decrypt`;
       const response = await fetch(url, {
         method: 'POST',
@@ -203,21 +281,30 @@ export class GoogleCloudKmsProvider implements KmsProvider {
         body: JSON.stringify({
           ciphertext: wrapping.wrappedKey,
           additionalAuthenticatedData: aad.toString('base64'),
+          ciphertextCrc32c: { value: String(ciphertextCrc32c) },
         }),
         signal: AbortSignal.timeout(5000),
       });
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
-        if (response.status === 403) throw new KmsPermissionDeniedError(keyName);
-        if (response.status === 404) throw new KmsNotFoundError(keyName);
-        if (response.status === 400 && errorText.includes('DISABLED')) throw new KmsKeyDisabledError(keyName);
-        if (response.status === 400 && (errorText.includes('DESTROYED') || errorText.includes('REVOKED'))) throw new KmsKeyRevokedError(keyName);
-        throw new GoogleKmsError(`Cloud KMS unwrap failed: HTTP ${response.status} - ${errorText}`, response.status);
+        throw this.parseGoogleKmsError(keyName, response.status, errorText);
       }
 
-      const body = (await response.json()) as { plaintext: string };
-      return Buffer.from(body.plaintext, 'base64');
+      const body = (await response.json()) as {
+        plaintext: string;
+        plaintextCrc32c?: { value: string };
+      };
+
+      const plaintextBuffer = Buffer.from(body.plaintext, 'base64');
+      if (body.plaintextCrc32c?.value) {
+        const computedPlaintextCrc = computeCrc32c(plaintextBuffer);
+        if (computedPlaintextCrc !== Number(body.plaintextCrc32c.value)) {
+          throw new GoogleKmsError('Google Cloud KMS plaintext CRC32C checksum mismatch during unwrap');
+        }
+      }
+
+      return plaintextBuffer;
     } catch (err) {
       if (err instanceof GoogleKmsError) throw err;
       throw new GoogleKmsError(`Cloud KMS unwrap failed: ${err instanceof Error ? err.message : String(err)}`, 500, err);

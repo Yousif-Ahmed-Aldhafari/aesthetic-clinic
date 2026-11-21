@@ -512,6 +512,128 @@ export class ClinicalOrdersRepository {
     });
   }
 
+  async streamDocument(
+    proof: VerifiedPrincipal,
+    clinicId: string,
+    documentId: string,
+  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string; contentSha256: string }> {
+    return this.database.withClinicContext(proof, clinicId, ['clinical.documents.read'], async (tx, c) => {
+      // 1. Fetch document and related associations
+      const doc = await tx.clinicalDocument.findFirst({
+        where: { clinicId: c.clinicId, id: documentId },
+        include: {
+          encounter: {
+            select: {
+              id: true,
+              patientId: true,
+              clinicianMembershipId: true,
+              visit: { select: { branchId: true } },
+              appointment: { select: { branchId: true } },
+            },
+          },
+          order: {
+            select: {
+              id: true,
+              branchId: true,
+            },
+          },
+        },
+      });
+      if (!doc) throw new NotFoundException('Clinical document not found');
+
+      // 2. Patient portal denial check: patient portal users cannot stream raw clinical documents without explicit release
+      if ((proof as any).isPortalUser) {
+        throw new ForbiddenException('Patient portal direct document streaming is not permitted');
+      }
+
+      // 3. Administrative roles denial check: administrative users without clinical credentials cannot stream clinical documents
+      const membership = await tx.clinicMembership.findFirst({
+        where: { clinicId: c.clinicId, userId: c.userId, status: 'ACTIVE' },
+        select: { id: true, role: true },
+      });
+      if (!membership) {
+        throw new ForbiddenException('Active clinic membership required');
+      }
+      const adminOnlyRoles = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'BILLING_MANAGER', 'RECEPTIONIST'];
+      if (
+        adminOnlyRoles.includes(membership.role) &&
+        !c.permissions.includes('clinical.encounters.create') &&
+        !c.permissions.includes('clinical.documents.manage')
+      ) {
+        throw new ForbiddenException('Administrative roles cannot stream clinical documents');
+      }
+
+      // 4. Confidentiality and treating team check
+      if (doc.isConfidential) {
+        const isTreatingDoctor = doc.encounter?.clinicianMembershipId === membership.id;
+        const isUploader = doc.uploadedByMembershipId === membership.id;
+        const hasManagePrivilege = c.permissions.includes('clinical.documents.manage');
+
+        if (!isTreatingDoctor && !isUploader && !hasManagePrivilege) {
+          // Check if active break-glass emergency access exists
+          const now = new Date();
+          const activeBreakGlass = await tx.emergencyBreakGlassAccess.findFirst({
+            where: {
+              clinicId: c.clinicId,
+              patientId: doc.patientId,
+              requestedByMembershipId: membership.id,
+              revokedAt: null,
+              expiresAt: { gt: now },
+            },
+          });
+
+          if (!activeBreakGlass) {
+            throw new ForbiddenException(
+              'Confidential document requires treating doctor relationship or active emergency break-glass authorization',
+            );
+          }
+        }
+      }
+
+      // 5. Branch context check
+      const branchId = doc.order?.branchId ?? doc.encounter?.visit?.branchId ?? doc.encounter?.appointment?.branchId;
+      if (branchId) {
+        const branchMembership = await tx.branchMembership.findFirst({
+          where: { clinicId: c.clinicId, branchId, membershipId: membership.id, active: true },
+        });
+        const hasAllBranchAccess = ['CLINIC_OWNER', 'CLINIC_ADMIN'].includes(membership.role);
+        if (!branchMembership && !hasAllBranchAccess) {
+          const anyBranch = await tx.branchMembership.findFirst({
+            where: { clinicId: c.clinicId, membershipId: membership.id, active: true },
+          });
+          if (anyBranch) {
+            throw new ForbiddenException('Clinician is not authorized for the document branch context');
+          }
+        }
+      }
+
+      // 6. Audit event before streaming payload (zero PHI in metadata)
+      await this.audit.record({
+        clinicId: c.clinicId,
+        actorId: c.userId,
+        action: 'clinical.document.stream',
+        category: 'CLINICAL',
+        targetType: 'ClinicalDocument',
+        targetId: doc.id,
+        metadata: {
+          documentType: doc.documentType,
+          isConfidential: doc.isConfidential,
+          hasEncounter: !!doc.encounterId,
+        },
+      });
+
+      // 7. Retrieve encrypted document
+      const buffer = await this.crypto.retrieveEncryptedDocument(
+        doc.storageKey,
+        doc.contentSha256,
+        doc.encryptionIv,
+        doc.encryptionTag,
+      );
+
+      return { buffer, fileName: doc.fileName, mimeType: doc.mimeType, contentSha256: doc.contentSha256 };
+    });
+  }
+
   async listDocuments(proof: VerifiedPrincipal, clinicId: string, query: ClinicalDocumentQueryDto) {
     return this.database.withClinicContext(proof, clinicId, ['clinical.documents.read'], async (tx, c) => {
       const where: Record<string, unknown> = { clinicId: c.clinicId, ...(query.patientId ? { patientId: query.patientId } : {}), ...(query.encounterId ? { encounterId: query.encounterId } : {}), ...(query.orderId ? { orderId: query.orderId } : {}), ...(query.resultId ? { resultId: query.resultId } : {}), ...(query.documentType ? { documentType: query.documentType } : {}), ...(query.isLegalHold !== undefined ? { isLegalHold: query.isLegalHold } : {}) };

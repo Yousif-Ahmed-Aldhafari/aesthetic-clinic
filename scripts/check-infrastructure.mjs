@@ -63,6 +63,7 @@ pass('PostgreSQL Cloud SQL module strictly enforces private IP, storage CMEK, SS
 
 // 4. Security Policy-as-Code: Google Cloud Storage Object Storage Invariants
 const storageMain = readFileSync(resolve(root, 'infra/modules/object-storage/main.tf'), 'utf8');
+const storageVars = readFileSync(resolve(root, 'infra/modules/object-storage/variables.tf'), 'utf8');
 if (!storageMain.includes('public_access_prevention    = "enforced"')) {
   fail('Object storage module MUST enforce public_access_prevention = "enforced"');
 }
@@ -72,10 +73,17 @@ if (!storageMain.includes('uniform_bucket_level_access = true')) {
 if (!storageMain.includes('default_kms_key_name = var.kms_key_name')) {
   fail('Object storage module MUST enforce CMEK encryption with Customer Managed Key');
 }
-if (!storageMain.includes('retention_policy') || !storageMain.includes('is_locked')) {
-  fail('Object storage module MUST enforce Bucket Lock for WORM immutability');
+if (!storageMain.includes('retention_policy') || !storageMain.includes('var.enable_bucket_lock_compliance')) {
+  fail('Object storage module MUST gate irreversible Bucket Lock behind var.enable_bucket_lock_compliance');
 }
-pass('Object storage module enforces public access prevention, uniform access, CMEK, and Bucket Lock WORM');
+if (!storageVars.includes('variable "enable_bucket_lock_compliance"') || !storageVars.includes('default     = false')) {
+  fail('Object storage variables MUST declare enable_bucket_lock_compliance with default false');
+}
+const iamMain = readFileSync(resolve(root, 'infra/modules/iam/main.tf'), 'utf8');
+if (iamMain.includes('roles/storage.objectAdmin')) {
+  fail('API service account must NOT be granted blanket storage.objectAdmin privileges');
+}
+pass('Object storage module enforces public access prevention, uniform access, CMEK, and approval-gated Bucket Lock');
 
 // 5. Security Policy-as-Code: Cloud Region Invariants
 const prodTfvars = readFileSync(resolve(root, 'infra/environments/production/terraform.tfvars'), 'utf8');

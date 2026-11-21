@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, createCipheriv, hkdfSync } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import type { Environment } from '../src/config/environment.js';
 import {
@@ -616,11 +616,57 @@ describe('Phase 9 Step 9.3: Security & Fault-Injection Suite (28 Tests)', () => 
   });
 
   // 27. Legacy ciphertext compatibility
-  it('27. Legacy ciphertext format compatibility fails safely without crash', async () => {
-    const legacy = 'unsupported-format-payload';
+  it('27. Historical ciphertext compatibility successfully recovers legacy v1 records and prevents downgrade', async () => {
+    const csrfSecret = 'test-csrf-secret-with-minimum-43-characters-long-value-ok';
+    const legacyInfo = 'lamssa-clinical-document-encryption-v1';
+    const key = Buffer.from(hkdfSync('sha256', csrfSecret, '', legacyInfo, 32));
+    const iv = randomBytes(12);
+    const plaintext = 'Historical clinical consultation notes 2024';
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(Buffer.from(plaintext, 'utf8')), cipher.final()]);
+    const tag = cipher.getAuthTag();
+
+    const legacyV1Payload = `v1:${iv.toString('hex')}:${tag.toString('hex')}:${ciphertext.toString('base64')}`;
+
+    // 1. Verify successful decryption of authentic legacy v1 record
+    const recovered = await envelopeService.decrypt(legacyV1Payload);
+    assert.equal(recovered, plaintext, 'Legacy v1 record must decrypt to exact original plaintext');
+
+    // 2. Corrupted legacy ciphertext fails closed
+    const corruptedV1 = `v1:${iv.toString('hex')}:${tag.toString('hex')}:${Buffer.from('corrupted-data').toString('base64')}`;
     await assert.rejects(async () => {
-      await envelopeService.decrypt(legacy);
+      await envelopeService.decrypt(corruptedV1);
+    }, /Legacy v1 decryption failed; no valid key matched/);
+
+    // 3. Format upgrade: legacy can be decrypted and re-encrypted as v2 without automated overwrite
+    assert.equal(envelopeService.isLegacyFormat(legacyV1Payload), true);
+    const upgradedV2 = await envelopeService.encrypt(recovered, {
+      clinicId: clinicA,
+      resourceType: 'ClinicalDocument',
+      recordId: docIdA,
     });
+    assert.equal(envelopeService.isLegacyFormat(upgradedV2), false);
+    assert.equal(upgradedV2.startsWith('v2:'), true);
+    const decryptedUpgraded = await envelopeService.decrypt(upgradedV2, {
+      clinicId: clinicA,
+      resourceType: 'ClinicalDocument',
+      recordId: docIdA,
+    });
+    assert.equal(decryptedUpgraded, plaintext);
+
+    // 4. No silent encryption downgrade: encrypt() must never produce v1
+    const freshCiphertext = await envelopeService.encrypt('Fresh EHR entry', {
+      clinicId: clinicA,
+      resourceType: 'ClinicalDocument',
+      recordId: docIdA,
+    });
+    assert.equal(freshCiphertext.startsWith('v2:'), true);
+    assert.equal(freshCiphertext.startsWith('v1:'), false);
+
+    // 5. Unsupported/malformed format fails safely without crash
+    await assert.rejects(async () => {
+      await envelopeService.decrypt('unsupported-format-payload');
+    }, /Unrecognized cryptographic envelope format/);
   });
 
   // 28. Cross-provider configuration mismatch

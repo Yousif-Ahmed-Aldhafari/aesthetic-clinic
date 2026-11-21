@@ -27,7 +27,7 @@ resource "google_storage_bucket" "clinical_assets" {
   }
 
   retention_policy {
-    is_locked        = var.environment == "production" ? true : false
+    is_locked        = var.enable_bucket_lock_compliance
     retention_period = 315360000 # 10 years (3650 days) in seconds
   }
 
@@ -56,7 +56,7 @@ resource "google_storage_bucket" "audit_archives" {
   }
 
   retention_policy {
-    is_locked        = var.environment == "production" ? true : false
+    is_locked        = var.enable_bucket_lock_compliance
     retention_period = 315360000 # 10 years
   }
 
@@ -85,7 +85,7 @@ resource "google_storage_bucket" "backup_vault" {
   }
 
   retention_policy {
-    is_locked        = var.environment == "production" ? true : false
+    is_locked        = var.enable_bucket_lock_compliance
     retention_period = 2592000 # 30 days
   }
 

@@ -302,7 +302,7 @@ export class ClinicalOrdersController {
     @Param() params: ClinicDocumentRouteParams,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const doc = await this.repository.downloadDocument(req.auth!.principal, params.clinicId, params.documentId);
+    const doc = await this.repository.streamDocument(req.auth!.principal, params.clinicId, params.documentId);
 
     res.set({
       'Content-Type': doc.mimeType,

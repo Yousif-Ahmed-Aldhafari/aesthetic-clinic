@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: lamssa-api
 spec:
-  minAvailable: 2
+  maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: lamssa-api
@@ -19,7 +19,7 @@ metadata:
   labels:
     app.kubernetes.io/name: lamssa-web
 spec:
-  minAvailable: 2
+  maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: lamssa-web
