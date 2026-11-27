@@ -54,18 +54,23 @@ Every domain has been evaluated against:
     "UserMfa"
   ],
   "policiesCount": 890,
-  "securityDefinerFunctionsCount": 0,
-  "securityDefinerFunctions": [],
+  "securityDefinerFunctionsInPublic": 0,
+  "securityDefinerFunctionsInLamssaSecurity": 37,
   "migrationsApplied": 47
 }
 ```
 
-### 3.2 Justification for Exempt Tables:
+### 3.2 Security Definer Functions Reconciliation:
+- Total across entire PostgreSQL database: **37 SECURITY DEFINER functions**, all residing in the dedicated `lamssa_security` schema.
+- All 37 functions are owned by `lamssa_*_migrator` and have explicit `search_path=pg_catalog, pg_temp` protection against search-path hijacking.
+- Schema `public` contains 0 security definer functions (verified). The earlier query filtered `WHERE n.nspname = 'public'`, returning 0. All 37 security-critical functions are intact and verified.
+
+### 3.3 Justification for Exempt Tables:
 - `GrowthReference`: WHO global reference dataset for pediatric growth charts (read-only reference data shared across all clinics).
 - `LoginBucket`: IP-level rate limiting and brute-force protection buckets (pre-authentication).
 - `User`, `Session`, `UserMfa`, `MfaChallenge`, `MfaRecoveryCode`: Core identity, session management, and multi-factor authentication tables that operate prior to or across multi-clinic memberships. All subsequent clinic data access is strictly bounded by active `ClinicMembership` and transaction-scoped RLS policies.
 
-### 3.3 Runtime Application Privilege Boundary:
+### 3.4 Runtime Application Privilege Boundary:
 ```
 Table: AuditArchiveCheckpoint -> Grants: SELECT, INSERT, UPDATE (DELETE: NONE)
 Table: AuditLegalHold         -> Grants: SELECT, INSERT, UPDATE (DELETE: NONE)

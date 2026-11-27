@@ -46,6 +46,7 @@ A complete, non-simulated restoration was executed via `scripts/audit-genuine-re
 - **Catalog RLS Inspection:** 188 regular tables, 181 RLS enabled, 179 RLS FORCED.
 - **Least Privilege:** Confirmed `lamssa_test_app` has `app_can_delete_hold=false` and `app_can_delete_policy=false`.
 - **Tenant Isolation:** Scoped queries verified zero cross-tenant contamination.
+- **Scope & Recovery Boundaries:** The 10.22-second recovery verified full SQL database restoration, schema integrity, and data/RLS readback. Clinical asset object-byte extraction from cloud storage buckets and application HTTP service bootstrap were not exercised in this local drill and remain pending production-recovery validation.
 - **Safety:** Zero impact on active development or test environments. Cluster safely torn down.
 
 ### 2.3 Point-In-Time Recovery (PITR) Evidence
@@ -79,7 +80,8 @@ A complete, non-simulated restoration was executed via `scripts/audit-genuine-re
 - Production environment enforces fail-closed behavior: local KEK fallback is strictly prohibited.
 
 ### 3.3 Distributed Reliability, Multiplexing & Fail-Closed Resiliency
-- Connection management verified: `is_local = true` isolates tenant GUCs to transaction lifecycles, and `COMMIT`/`ROLLBACK` prevents GUC bleeding across pooled PgBouncer connections.
+- Connection management verified: `is_local = true` isolates tenant GUCs to transaction lifecycles, and `COMMIT`/`ROLLBACK` prevents GUC bleeding across pooled connections (`scripts/test-connection-pooling.mjs`).
+- Note on PgBouncer: Local testing was performed directly via `pg.Pool` connection multiplexing simulation because PgBouncer is not installed on the local development host. Standalone PgBouncer daemon deployment remains an external staging/production requirement.
 - Outbox worker leasing uses PostgreSQL `FOR UPDATE SKIP LOCKED` and validates lease ownership (`leasedBy == workerId`), preventing duplicate deliveries.
 - Distributed session caching fails closed to authoritative PostgreSQL checks on Redis failures or eviction storms.
 - Distributed event bus detects sequence gaps and triggers channel resynchronization.
@@ -94,14 +96,16 @@ A complete, non-simulated restoration was executed via `scripts/audit-genuine-re
 - CycloneDX 1.5 SBOM generated with complete dependencies ([docs/sbom.cyclonedx.json](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/sbom.cyclonedx.json)).
 - Cosign ECDSA P-256 signature verification implemented in `scripts/verify-image-signature.mjs` and integrated into CI release verification workflow.
 
-### 3.6 PostgreSQL Security Catalog Inventory
+### 3.6 PostgreSQL Security Catalog Inventory & Reconciliation
 Live inspection of PostgreSQL system catalogs via `TEST_MIGRATION_DATABASE_URL`:
-- **Total Tables:** 188 regular tables.
-- **RLS Enabled:** 181 tables.
-- **RLS Forced:** 179 tables (`relforcerowsecurity = true`).
-- **Exempt Tables (7):** `GrowthReference`, `LoginBucket`, `Session`, `User`, `UserMfa`, `MfaChallenge`, `MfaRecoveryCode` (justified pre-auth / shared reference tables).
+- **Total Tables in Public Schema:** 189 regular tables (188 non-Prisma application tables + `_prisma_migrations`).
+- **Prisma Migrations Table:** `_prisma_migrations` is owned by the migration role, inaccessible to the runtime application role, and does not require RLS as it contains internal migration history.
+- **RLS Enabled:** 181 application tables.
+- **RLS Forced:** 179 application tables (`relforcerowsecurity = true`).
+- **ENABLE-Only Tables (2):** `KmsKeyRegistry` (KMS key version metadata) and `MedicalSpecialty` (standard medical specialties reference catalog).
+- **Exempt Tables (7):** `GrowthReference`, `LoginBucket`, `Session`, `User`, `UserMfa`, `MfaChallenge`, `MfaRecoveryCode` (justified pre-auth and shared reference tables).
 - **Active RLS Policies:** 890 policies.
-- **Security Definer Functions:** 0 (zero unreviewed backdoor functions).
+- **SECURITY DEFINER Reconciliation:** Exactly **37 SECURITY DEFINER functions** exist in the database, all residing in the dedicated `lamssa_security` schema. All 37 functions are owned by `lamssa_*_migrator` and have explicit `search_path=pg_catalog, pg_temp` protection. The earlier Step 9.7 report queried `WHERE n.nspname = 'public'` (which returned 0 because no security-definer function is in public). All 37 security-definer functions are intact, unmodified, and verified.
 - **Runtime Grants:** Runtime application role (`lamssa_test_app`) has zero DELETE privileges on governance tables.
 
 ---
