@@ -507,4 +507,203 @@ describe('Phase 9 Step 9.4: Multi-Branch Scalability, Connection Management & Hi
     const subCount = bus.getSubscriberCount();
     assert.equal(typeof subCount, 'number');
   });
+
+  // 21. High-Risk Clinical & Financial Authoritative Session Check
+  it('21. High-risk clinical and financial actions enforce authoritative check bypassing cache', async () => {
+    const cache = new DistributedSessionCacheService();
+    const sessionId = randomUUID();
+    const userId = randomUUID();
+
+    await cache.set(sessionId, {
+      sessionId,
+      userId,
+      clinicId: clinicA,
+      role: 'DOCTOR',
+      authorizationHash: 'hash-doc-123',
+      cachedAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+
+    // Read action can use cache
+    const readSession = await cache.validateSession(sessionId, { actionCategory: 'READ' });
+    assert.ok(readSession, 'Read operations can safely consume cached session data');
+
+    // High-risk clinical action (prescriptions, procedures, break-glass) MUST reject cache and force DB lookup
+    const clinicalSession = await cache.validateSession(sessionId, { actionCategory: 'HIGH_RISK_CLINICAL' });
+    assert.equal(clinicalSession, null, 'High-risk clinical operations must fail closed from cache to force DB validation');
+
+    // Financial action (invoicing, payments, refunds) MUST reject cache and force DB lookup
+    const financialSession = await cache.validateSession(sessionId, { actionCategory: 'FINANCIAL' });
+    assert.equal(financialSession, null, 'Financial operations must fail closed from cache to force DB validation');
+  });
+
+  // 22. Invalidation Failure Triggers Degraded Fail-Closed Mode
+  it('22. Session cache invalidation failure enters degraded fail-closed mode', async () => {
+    const cache = new DistributedSessionCacheService();
+    const sessionId = randomUUID();
+
+    await cache.set(sessionId, {
+      sessionId,
+      userId: randomUUID(),
+      clinicId: clinicA,
+      role: 'ADMIN',
+      authorizationHash: 'hash-adm',
+      cachedAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+
+    // Mock faulty transport that throws on del
+    const faultyTransport: SessionCacheTransport = {
+      get: async () => null,
+      set: async () => {},
+      del: async () => {
+        throw new Error('REDIS_CLUSTER_DOWN');
+      },
+      ping: async () => 'PONG',
+    };
+    cache.setTransport(faultyTransport);
+
+    // Attempting invalidation when transport fails must set degraded mode
+    const success = await cache.invalidate(sessionId);
+    assert.equal(success, false);
+    assert.equal(cache.isDegraded(), true);
+
+    // Any subsequent session lookup in degraded mode must return null (fail-closed to PostgreSQL)
+    const result = await cache.get(sessionId);
+    assert.equal(result, null, 'Degraded cache must fail closed and reject cached session hits');
+
+    // Recovering resets degraded mode
+    cache.resetDegradedMode();
+    assert.equal(cache.isDegraded(), false);
+  });
+
+  // 23. Event Bus Explicit Delivery Status
+  it('23. Event bus publish reports explicit delivery status and degraded state on Redis failure', async () => {
+    const bus = new DistributedEventBusService();
+    const faultyRedis = {
+      publish: async () => {
+        throw new Error('REDIS_SOCKET_CLOSED');
+      },
+      subscribe: async () => {},
+      unsubscribe: async () => {},
+      ping: async () => {
+        throw new Error('Down');
+      },
+    };
+
+    bus.setTransport(faultyRedis);
+
+    const publishResult = await bus.publish({
+      eventId: randomUUID(),
+      clinicId: clinicA,
+      branchId: branchA1,
+      topic: 'queue',
+      revision: '1',
+      ticketNumber: 'A-101',
+      counterNumber: 1,
+      timestamp: Date.now(),
+    });
+
+    assert.equal(publishResult.distributed, false, 'Must not claim distributed delivery when Redis fails');
+    assert.equal(publishResult.degraded, true, 'Must report degraded status on transport error');
+    assert.ok(publishResult.reason?.includes('REDIS_SOCKET_CLOSED'));
+  });
+
+  // 24. Event Bus Revision Gap Detection
+  it('24. Event bus detects monotonic revision gaps and emits gap notification for state resync', async () => {
+    const bus = new DistributedEventBusService();
+    const channel = bus.getChannelName(clinicA, branchA1, 'queue');
+    let gapDetected = false;
+    let gapSize = 0;
+
+    bus.onGapDetected(channel, (gapInfo) => {
+      gapDetected = true;
+      gapSize = gapInfo.gapSize;
+    });
+
+    // Publish revision 1
+    await bus.publish({
+      eventId: randomUUID(),
+      clinicId: clinicA,
+      branchId: branchA1,
+      topic: 'queue',
+      revision: '1',
+      timestamp: Date.now(),
+    });
+
+    // Publish revision 4 (gaps 2 and 3 were lost!)
+    await bus.publish({
+      eventId: randomUUID(),
+      clinicId: clinicA,
+      branchId: branchA1,
+      topic: 'queue',
+      revision: '4',
+      timestamp: Date.now(),
+    });
+
+    assert.equal(gapDetected, true, 'Revision gap must be detected');
+    assert.equal(gapSize, 2, 'Gap size must equal 2 (missed revisions 2 and 3)');
+  });
+
+  // 25. Authorized Branch Subscription Enforcement
+  it('25. Event bus rejects subscription when caller is not authorized for branch channel', () => {
+    const bus = new DistributedEventBusService();
+    const branchAChannel = bus.getChannelName(clinicA, branchA1, 'queue');
+
+    // 1. Valid subscriber with matching clinic and branch
+    assert.doesNotThrow(() => {
+      bus.subscribe(
+        branchAChannel,
+        () => {},
+        { userId: randomUUID(), clinicId: clinicA, allowedBranchIds: [branchA1] },
+      );
+    });
+
+    // 2. Caller from wrong clinic tenant
+    assert.throws(() => {
+      bus.subscribe(
+        branchAChannel,
+        () => {},
+        { userId: randomUUID(), clinicId: clinicB, allowedBranchIds: [branchA1] },
+      );
+    }, /tenant mismatch/);
+
+    // 3. Caller from same clinic but unauthorized branch
+    assert.throws(() => {
+      bus.subscribe(
+        branchAChannel,
+        () => {},
+        { userId: randomUUID(), clinicId: clinicA, allowedBranchIds: [branchA2] },
+      );
+    }, /branch mismatch/);
+  });
+
+  // 26. Mutation Without Idempotency Key Fails Closed
+  it('26. Connection management retry engine rejects mutations lacking an idempotency key', async () => {
+    const connMgr = new ConnectionManagementService(config);
+    let attempts = 0;
+
+    await assert.rejects(
+      async () => {
+        await connMgr.withTransactionRetry(
+          'consumeStockLot',
+          async () => {
+            attempts++;
+            const err = new Error('deadlock detected');
+            (err as any).code = '40P01';
+            throw err;
+          },
+          {
+            maxRetries: 3,
+            isRetrySafe: true, // caller incorrectly claimed retry-safe!
+            isReadOnly: false, // but it is explicitly a mutation
+            // idempotencyKey omitted!
+          },
+        );
+      },
+      (err: any) => err.code === '40P01',
+    );
+
+    assert.equal(attempts, 1, 'Mutation without idempotency key must not be retried even if isRetrySafe was set');
+  });
 });

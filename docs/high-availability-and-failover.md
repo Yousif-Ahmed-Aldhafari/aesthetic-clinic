@@ -1,13 +1,13 @@
 # High Availability, Database Failover & Multi-Zone Resilience
 
-## 1. Overview & High Availability SLA
+## 1. Overview & High Availability Objectives
 
-Lamssa's production infrastructure in Google Cloud region `me-central2` (Dammam, Saudi Arabia) is architected for zero data loss and automated multi-zone fault recovery.
+Lamssa's production infrastructure in Google Cloud region `me-central2` (Dammam, Saudi Arabia) is architected for high resilience, multi-zone fault recovery, and zero data loss on committed transactions.
 
-### 1.1 Availability Objectives
+### 1.1 Service Level Objectives (SLOs) & Measured Targets
 - **Target Uptime:** 99.95% monthly availability for clinical and operational APIs.
-- **Recovery Point Objective (RPO):** **0 seconds** for committed database transactions. Synchronous block-level replication guarantees no data loss upon primary zone failure.
-- **Recovery Time Objective (RTO):** **< 60 seconds** for automated database failover, and **< 15 seconds** for application pod rescheduling.
+- **Recovery Point Objective (RPO):** Target RPO is **0 seconds** for committed transactions. Synchronous block-level replication across regional persistent disks targets zero data loss upon primary zone failure. Note: RPO remains an architectural target until empirically measured and verified in staging disaster recovery drills (Step 9.6).
+- **Recovery Time Objective (RTO):** Target RTO is typically **60 to 120 seconds** for automated Cloud SQL failover and PostgreSQL crash recovery, and **< 15 seconds** for application pod rescheduling. Sub-60-second recovery is not guaranteed under all circumstances, as failover duration depends on database write load, active uncommitted transactions, and WAL replay length during crash recovery.
 
 ---
 
@@ -50,27 +50,27 @@ Google Cloud SQL Regional instances deploy two synchronized PostgreSQL nodes acr
 
 ### 2.2 Automated Failover Sequence
 When the primary zone `me-central2-a` experiences hardware, network, or data center failure:
-1. **Health Detection (< 15s):** Cloud SQL regional control plane detects loss of primary heartbeat.
-2. **Standby Promotion (< 30s):** Control plane mounts the synchronized persistent disk to the standby instance in `me-central2-b` and starts PostgreSQL crash recovery.
-3. **DNS Switchover (< 15s):** The internal Cloud SQL DNS name (`cloudsql.internal`) is updated to point to the new primary instance IP in `me-central2-b`.
-4. **Total Failover Time:** Completed within **45 to 60 seconds** without human intervention.
+1. **Health Detection (typically ~10–15s):** Cloud SQL regional control plane detects loss of primary heartbeat or zone partition.
+2. **Standby Disk Attachment & Crash Recovery (typically ~30–60s):** The Google Cloud control plane reattaches the regional persistent disk to the standby virtual machine in `me-central2-b` and initiates PostgreSQL crash recovery, replaying committed WAL records.
+3. **Internal Routing Switchover (typically ~10–15s):** The internal Cloud SQL connection endpoint (Private Service Access IP / internal DNS name) is updated to route client traffic to the newly promoted primary instance in `me-central2-b`.
+4. **Total Expected Failover Time:** Typically **60 to 120 seconds**, subject to database crash recovery duration.
 
 ---
 
 ## 3. Application Reconnection & Error Recovery
 
-During a Cloud SQL failover, the database will temporarily close active sockets and reject new connections for ~30–45 seconds. The Lamssa application platform is engineered to handle this transition cleanly:
+During a Cloud SQL failover, existing client sockets are abruptly terminated and new connection attempts are rejected while the standby instance is completing promotion and WAL replay:
 
 ### 3.1 SQLSTATE Transient Codes Encountered
-- `57P01` (`admin_shutdown`): Emitted when the failing primary instance begins termination.
-- `08006` / `08001` (`connection_failure`): Emitted as network sockets to the old primary are severed.
-- `57P03` (`cannot_connect_now`): Emitted while the standby instance is replaying WAL logs and finalizing promotion.
+- `57P01` (`admin_shutdown`): Emitted when the failing primary instance terminates.
+- `08006` / `08001` (`connection_failure`): Emitted as TCP sockets to the failed primary are severed.
+- `57P03` (`cannot_connect_now`): Emitted while the promoted standby is in recovery mode replaying WAL logs.
 
 ### 3.2 Recovery Protocol (`ConnectionManagementService`)
-1. **Socket Cleanup:** Connections that encounter socket errors are evicted from the pool immediately.
-2. **Idempotency Gate:** Mutating transactions fail closed without blind retries, protecting financial ledgers and medical records from duplicate execution.
-3. **Backoff Re-Acquisition:** Read operations and idempotent queries initiate exponential backoff (20ms, 40ms, 80ms) with jitter, waiting for DNS resolution and standby readiness.
-4. **Pool Reconstitution:** Once the standby instance accepts connections (`57P03` clears), the pool dynamically reconstitutes healthy connections.
+1. **Socket Eviction & Pool Invalidation:** Connections that encounter socket errors (`08006`, `57P01`) are immediately discarded from the pool to avoid serving stale or dead TCP sockets.
+2. **Idempotency Gate on Mutations:** Mutating operations without an idempotency key (`isReadOnly = false`) fail closed immediately without retry, preventing duplicate financial payments, inventory stock deductions, or prescription records.
+3. **Jittered Exponential Backoff:** Retry-safe read queries and verified idempotent operations apply exponential backoff (20ms, 40ms, 80ms) with full random jitter, polling until the standby completes recovery and begins accepting connections (`57P03` clears).
+4. **Dynamic Pool Reconstitution:** Once database connectivity is re-established, the connection pool reconstitutes healthy connections on demand up to the configured `maxConnections` budget.
 
 ---
 

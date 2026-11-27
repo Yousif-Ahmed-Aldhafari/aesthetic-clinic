@@ -12,9 +12,35 @@ export interface QueueNotificationEvent {
   timestamp: number;
 }
 
+export interface PublishResult {
+  delivered: boolean;
+  distributed: boolean;
+  degraded: boolean;
+  eventId: string;
+  subscribersCount: number;
+  reason?: string;
+}
+
+export interface SubscriptionContext {
+  userId: string;
+  clinicId: string;
+  allowedBranchIds?: string[];
+}
+
+export interface RevisionGapInfo {
+  channel: string;
+  expectedRevision: number;
+  receivedRevision: number;
+  gapSize: number;
+}
+
 export interface DistributedEventBus {
-  publish(event: QueueNotificationEvent): Promise<void>;
-  subscribe(channel: string, listener: (event: QueueNotificationEvent) => void): () => void;
+  publish(event: QueueNotificationEvent): Promise<PublishResult>;
+  subscribe(
+    channel: string,
+    listener: (event: QueueNotificationEvent) => void,
+    authContext?: SubscriptionContext,
+  ): () => void;
   getSubscriberCount(channel?: string): number;
   healthCheck(): Promise<{ ok: boolean; provider: string; activeSubscriptions: number }>;
 }
@@ -32,6 +58,7 @@ export class DistributedEventBusService implements DistributedEventBus, OnApplic
   private readonly localEmitter = new EventEmitter();
   private readonly dedupCache = new Map<string, number>();
   private readonly subscriptions = new Map<string, Set<(event: QueueNotificationEvent) => void>>();
+  private readonly channelRevisions = new Map<string, number>();
   private customTransport?: RedisPubSubTransport;
   private isRedisHealthy = true;
 
@@ -54,6 +81,10 @@ export class DistributedEventBusService implements DistributedEventBus, OnApplic
     this.customTransport = transport;
   }
 
+  get isHealthy(): boolean {
+    return this.isRedisHealthy;
+  }
+
   /**
    * Generates strict, scoped channel names preventing tenant cross-talk.
    * Format: clinic:<clinicId>:branch:<branchId>:topic
@@ -64,14 +95,21 @@ export class DistributedEventBusService implements DistributedEventBus, OnApplic
     return `clinic:${clinicId}:branch:${branchSegment}:${topic}`;
   }
 
-  async publish(event: QueueNotificationEvent): Promise<void> {
+  async publish(event: QueueNotificationEvent): Promise<PublishResult> {
     if (!event.clinicId || !event.eventId) {
       throw new Error('Event must contain clinicId and eventId');
     }
 
     // 1. Check deduplication cache
     if (this.dedupCache.has(event.eventId)) {
-      return; // Deduplicate duplicate event emission
+      return {
+        delivered: true,
+        distributed: false,
+        degraded: false,
+        eventId: event.eventId,
+        subscribersCount: 0,
+        reason: 'Deduplicated duplicate event emission',
+      };
     }
     this.dedupCache.set(event.eventId, Date.now());
 
@@ -87,22 +125,80 @@ export class DistributedEventBusService implements DistributedEventBus, OnApplic
       timestamp: event.timestamp || Date.now(),
     });
 
+    let distributed = false;
+    let degraded = false;
+    let reason: string | undefined;
+
     // 2. Publish via Redis transport if available
     if (this.customTransport) {
       try {
         await this.customTransport.publish(channel, payload);
         this.isRedisHealthy = true;
+        distributed = true;
       } catch (err) {
         this.isRedisHealthy = false;
-        this.logger.warn(`Redis Pub/Sub publish failed, degrading to local event broadcast: ${err instanceof Error ? err.message : String(err)}`);
+        degraded = true;
+        reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Redis Pub/Sub publish failed for channel ${channel}, degrading to local event broadcast: ${reason}`);
       }
+    }
+
+    // Gap detection: inspect monotonic revision
+    const rev = Number(event.revision);
+    if (!isNaN(rev)) {
+      const lastRev = this.channelRevisions.get(channel);
+      if (lastRev !== undefined && rev > lastRev + 1) {
+        const gapInfo: RevisionGapInfo = {
+          channel,
+          expectedRevision: lastRev + 1,
+          receivedRevision: rev,
+          gapSize: rev - lastRev - 1,
+        };
+        this.logger.warn(`Revision gap detected on channel ${channel}: expected ${lastRev + 1}, received ${rev}. State resync required.`);
+        this.localEmitter.emit(`${channel}:gap`, gapInfo);
+      }
+      this.channelRevisions.set(channel, Math.max(lastRev ?? 0, rev));
     }
 
     // 3. Dispatch to local subscribers on this node
     this.localEmitter.emit(channel, event);
+    const localSubs = this.subscriptions.get(channel)?.size ?? 0;
+
+    return {
+      delivered: distributed || localSubs > 0,
+      distributed,
+      degraded,
+      eventId: event.eventId,
+      subscribersCount: localSubs,
+      reason,
+    };
   }
 
-  subscribe(channel: string, listener: (event: QueueNotificationEvent) => void): () => void {
+  subscribe(
+    channel: string,
+    listener: (event: QueueNotificationEvent) => void,
+    authContext?: SubscriptionContext,
+  ): () => void {
+    // Enforce tenant and branch boundary on subscription
+    if (authContext) {
+      const parts = channel.split(':');
+      // Format: clinic:<clinicId>:branch:<branchId>:<topic>
+      const chanClinicId = parts[1];
+      const chanBranchId = parts[3];
+      if (chanClinicId !== authContext.clinicId) {
+        throw new Error(`Unauthorized event subscription: tenant mismatch (caller ${authContext.clinicId} vs channel ${chanClinicId})`);
+      }
+      if (
+        chanBranchId &&
+        chanBranchId !== 'main' &&
+        authContext.allowedBranchIds &&
+        authContext.allowedBranchIds.length > 0 &&
+        !authContext.allowedBranchIds.includes(chanBranchId)
+      ) {
+        throw new Error(`Unauthorized event subscription: branch mismatch (branch ${chanBranchId} not in caller assignments)`);
+      }
+    }
+
     if (!this.subscriptions.has(channel)) {
       this.subscriptions.set(channel, new Set());
 
@@ -138,6 +234,14 @@ export class DistributedEventBusService implements DistributedEventBus, OnApplic
           this.customTransport.unsubscribe(channel).catch(() => undefined);
         }
       }
+    };
+  }
+
+  onGapDetected(channel: string, listener: (gapInfo: RevisionGapInfo) => void): () => void {
+    const gapChannel = `${channel}:gap`;
+    this.localEmitter.on(gapChannel, listener);
+    return () => {
+      this.localEmitter.off(gapChannel, listener);
     };
   }
 

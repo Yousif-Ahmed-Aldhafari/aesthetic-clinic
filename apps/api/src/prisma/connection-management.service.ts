@@ -15,6 +15,8 @@ export interface PoolStats {
 export interface RetryOptions {
   maxRetries?: number;
   isRetrySafe?: boolean;
+  isReadOnly?: boolean;
+  idempotencyKey?: string;
   baseBackoffMs?: number;
 }
 
@@ -123,6 +125,17 @@ export class ConnectionManagementService implements OnApplicationShutdown {
         return await work();
       } catch (err) {
         const isTransient = this.isTransientError(err);
+
+        // Enforce database-level idempotency protection: mutations without idempotency keys must never retry
+        if (options.isReadOnly === false && !options.idempotencyKey) {
+          if (isTransient) {
+            this.logger.warn(
+              `Transient database error on mutation [${operationName}] without verified idempotency key; failing closed without retry to prevent duplicate side effects`,
+            );
+          }
+          throw err;
+        }
+
         const canRetry = isTransient && isRetrySafe && attempt <= maxRetries;
 
         if (!canRetry) {
