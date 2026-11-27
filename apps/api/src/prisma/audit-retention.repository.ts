@@ -74,28 +74,15 @@ export class AuditRetentionRepository {
   ) {}
 
   async findApprovedPolicy(
-    category: AuditRetentionCategory | string,
+    category: AuditRetentionCategory,
     jurisdiction = 'SA',
     clinicId?: string | null,
   ): Promise<RetentionPolicyRecord | null> {
-    const categoryMap: Record<string, AuditRetentionCategory> = {
-      ADULT: 'CLINICAL_ADULT',
-      CLINICAL_ADULT: 'CLINICAL_ADULT',
-      PEDIATRIC: 'CLINICAL_PEDIATRIC',
-      CLINICAL_PEDIATRIC: 'CLINICAL_PEDIATRIC',
-      OBSTETRIC: 'CLINICAL_OBSTETRIC',
-      CLINICAL_OBSTETRIC: 'CLINICAL_OBSTETRIC',
-      FINANCIAL: 'FINANCIAL',
-      SECURITY: 'SECURITY_AUDIT',
-      SECURITY_AUDIT: 'SECURITY_AUDIT',
-    };
-    const normalizedCategory = categoryMap[category] ?? (category as AuditRetentionCategory);
-
     const delegate = (this.prisma as any).auditRetentionPolicy;
     if (delegate?.findFirst) {
       const policy = await delegate.findFirst({
         where: {
-          recordCategory: normalizedCategory,
+          recordCategory: category,
           jurisdiction,
           status: 'APPROVED',
           OR: [
@@ -114,27 +101,30 @@ export class AuditRetentionRepository {
 
     // Default statutory policy fallback if table delegate is not mocked
     if (jurisdiction === 'SA') {
-      const defaults: Record<string, { years: number; trigger: RetentionTriggerType }> = {
-        CLINICAL_ADULT: { years: 10, trigger: 'DISCHARGE_OR_LAST_CONTACT' },
-        CLINICAL_PEDIATRIC: { years: 28, trigger: 'AGE_OF_MAJORITY' },
-        CLINICAL_OBSTETRIC: { years: 25, trigger: 'EVENT_TIMESTAMP' },
-        FINANCIAL: { years: 10, trigger: 'EVENT_TIMESTAMP' },
-        SECURITY_AUDIT: { years: 3, trigger: 'EVENT_TIMESTAMP' },
+      const defaults: Record<AuditRetentionCategory, { years: number; trigger: 'RECORD_CREATION' | 'LAST_TREATMENT' | 'AGE_OF_MAJORITY' }> = {
+        ADULT: { years: 10, trigger: 'LAST_TREATMENT' },
+        PEDIATRIC: { years: 28, trigger: 'AGE_OF_MAJORITY' },
+        OBSTETRIC: { years: 25, trigger: 'RECORD_CREATION' },
+        FINANCIAL: { years: 10, trigger: 'RECORD_CREATION' },
+        SECURITY: { years: 3, trigger: 'RECORD_CREATION' },
       };
-      const def = defaults[normalizedCategory];
+      const def = defaults[category];
       if (def) {
         return {
-          id: `default-${normalizedCategory.toLowerCase()}`,
+          id: `default-${category.toLowerCase()}`,
           clinicId: null,
-          recordCategory: normalizedCategory,
+          recordCategory: category,
           jurisdiction: 'SA',
           approvedMinimumYears: def.years,
           triggerType: def.trigger,
           version: 1,
           status: 'APPROVED',
-          legalAuthority: 'Saudi MOH Statutory Default',
-          description: `Default statutory ${normalizedCategory} retention`,
+          approvingAuthority: 'Saudi Ministry of Health',
+          legalBasis: 'Saudi MOH Statutory Default',
+          applicableExceptions: [],
           destructionApprovalRequired: false,
+          approvedByUserId: null,
+          revisionHistory: null,
           effectiveDate: new Date('2026-01-01').toISOString(),
           createdAt: new Date('2026-01-01').toISOString(),
           updatedAt: new Date('2026-01-01').toISOString(),

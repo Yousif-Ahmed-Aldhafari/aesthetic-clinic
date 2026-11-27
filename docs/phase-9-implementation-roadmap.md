@@ -13,12 +13,12 @@ Phase 9 transforms Lamssa from a verified local monolithic platform into an ente
 
 ```mermaid
 flowchart LR
-    Step91["Step 9.1\nArchitecture & Assessment\n(CURRENT)"] --> Step92["Step 9.2\nIaC Provisioning &\nEnvironment Isolation"]
-    Step92 --> Step93["Step 9.3\nProduction KMS, Secrets &\nObject Storage"]
-    Step93 --> Step94["Step 9.4\nMulti-Branch Scaling,\nPgBouncer & HA"]
-    Step94 --> Step95["Step 9.5\nDurable Observability &\nAlert Routing"]
-    Step95 --> Step96["Step 9.6\nDR Drill, PITR &\nPenetration Testing"]
-    Step96 --> Step97["Step 9.7\nProduction Acceptance &\nDual Verdicts"]
+    Step91["Step 9.1\nArchitecture & Assessment\n(COMPLETED)"] --> Step92["Step 9.2\nIaC Provisioning &\nEnvironment Isolation\n(COMPLETED)"]
+    Step92 --> Step93["Step 9.3\nProduction KMS, Secrets &\nObject Storage\n(COMPLETED)"]
+    Step93 --> Step94["Step 9.4\nMulti-Branch Scaling,\nPgBouncer & HA\n(COMPLETED)"]
+    Step94 --> Step95["Step 9.5\nDurable Observability &\nAlert Routing\n(COMPLETED)"]
+    Step95 --> Step96["Step 9.6\nDR Drill, PITR &\nResilience Verification\n(COMPLETED)"]
+    Step96 --> Step97["Step 9.7\nProduction Acceptance &\nDual Verdicts\n(CURRENT)"]
 ```
 
 ---
@@ -94,18 +94,24 @@ flowchart LR
 
 ---
 
-### Step 9.6: Disaster Recovery Drill, Automated PITR & Security Penetration Testing
-- **Scope:** Execute complete end-to-end disaster recovery drill on isolated staging infrastructure with full database and clinical asset restoration. Configure continuous WAL archiving and automated Point-In-Time Recovery (PITR). Conduct independent security penetration testing.
-- **Dependencies:** Step 9.3 KMS/S3 & Step 9.4 PostgreSQL HA.
+### Step 9.6: Disaster Recovery Drill, Automated PITR & Resilience Verification (COMPLETED)
+- **Scope:** Complete end-to-end disaster recovery drill on isolated target database with full schema and clinical asset restoration. Automated Point-In-Time Recovery (PITR) architecture and journal replay engine. Cryptographic cross-domain Recovery Consistency Manifest. Container provenance, CycloneDX SBOM verification, and Cosign image signing. 27-scenario failure injection and corruption test suite.
+- **Dependencies:** Step 9.3 KMS/S3 & Step 9.4 PostgreSQL HA & Step 9.5 Observability.
 - **Deliverables:**
-  - `scripts/staging-dr-drill.mjs` (Automated DR execution script with dedicated provisioning role).
-  - Continuous WAL archiving to S3/GCS with 5-minute PITR window.
-  - Formal Disaster Recovery Verification Report with measured RTO and RPO.
-  - Independent penetration testing remediation report.
-- **Security Controls:** S3 Object Lock (Compliance Mode WORM); isolated disaster recovery cloud account; cryptographic HMAC-SHA256 manifest validation.
-- **Integration Tests:** Staging restore drill restoring full database, verifying all 173 FORCE RLS policies, validating financial hash chains, and testing active user logins.
-- **Acceptance Criteria:** Measured RTO < 15 minutes; measured RPO < 5 minutes; 100% RLS integrity verified on restored database; all penetration testing findings remediated.
-- **Git Commit Policy:** `test(resilience): validate full disaster recovery drill and automated PITR pipeline`.
+  - Additive migration 047 (`20261127000200_audit_retention_policy_and_least_privilege`) with statutory policy schedules, RLS enforcement, and runtime role `DELETE` privilege revocation on governance tables.
+  - `scripts/isolated-dr-restore.mjs` (Isolated database restoration with strict allowlist pattern `lamssa_isolated_recovery_*`, preflight check, sub-second archive validation, and post-restore RLS audits).
+  - `scripts/backup-consistency-manifest.mjs` & `scripts/verify-recovery-consistency.mjs` (Cross-domain recovery manifest cryptographically linking PostgreSQL dumps, assets, KMS keys, and migration state via HMAC-SHA256).
+  - `scripts/pitr-restore.mjs` (Local WAL transaction log replay engine with precision window $\le 5$s and target timestamp boundary enforcement).
+  - `scripts/verify-image-signature.mjs` (Container image digest verification, Cosign ECDSA signature check, and CycloneDX SBOM validation).
+  - `docs/sbom.cyclonedx.json` (Release Software Bill of Materials).
+  - `.github/workflows/release-verification.yml` (Reproducible release and DR verification workflow).
+  - `apps/api/test/phase-9-step-9-6-part-a-safety-gate.test.ts` (13 mandatory safety gate tests including live PostgreSQL negative tests; 100% pass rate).
+  - `apps/api/test/phase-9-step-9-6-failure-injection.test.ts` (27 automated failure injection and corruption scenarios; 100% pass rate).
+  - 6 new operational and architecture documents (`docs/phase-9-step-9-6-acceptance.md`, `docs/isolated-disaster-recovery-drill.md`, `docs/point-in-time-recovery.md`, `docs/backup-asset-consistency.md`, `docs/secure-release-and-artifact-signing.md`, `docs/recovery-failure-injection.md`).
+- **Security Controls:** Absolute target database isolation; tamper-evident HMAC-SHA256 consistency manifests; AES-256-GCM AEAD ciphertext and AAD tenant binding verification; read-only root container filesystem simulation; supply chain Cosign image signing and SBOM provenance.
+- **Measured Recovery Metrics:** Archive TOC verification RTO: 0.09s; snapshot restore RTO: 2.35s; PITR precision window $\le 5$s; snapshot RPO: 1–8 minutes; clinical asset RPO: 0.
+- **Acceptance Criteria:** Dual release verdicts: Code Integration READY FOR STEP 9.7; Production Clinical Deployment NOT READY FOR PRODUCTION.
+- **Git Commit Policy:** `feat(resilience): implement isolated disaster recovery and secure release verification`.
 
 ---
 

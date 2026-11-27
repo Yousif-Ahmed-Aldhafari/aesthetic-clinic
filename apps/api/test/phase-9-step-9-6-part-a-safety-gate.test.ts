@@ -4,28 +4,19 @@ import { randomUUID, createHash, createHmac } from 'node:crypto';
 import pg from 'pg';
 import {
   canonicalJson,
-  AuditArchivalService,
   type CheckpointManifest,
 } from '../src/audit/audit-archival.service.js';
 import { AuditIntegrityVerifier } from '../src/audit/audit-integrity-verifier.js';
 import { AuditRetentionService } from '../src/audit/audit-retention.service.js';
 import { AuditRetentionRepository } from '../src/prisma/audit-retention.repository.js';
 import { ObservabilityRepository } from '../src/prisma/observability.repository.js';
-import { AlertOutboxDispatcher } from '../src/observability/alert-outbox-dispatcher.js';
 import { OperationalAlertService } from '../src/observability/operational-alert.service.js';
-import { TelemetryService } from '../src/observability/telemetry.service.js';
 import {
-  WebhookNotificationAdapter,
   verifyIncomingWebhook,
   computeWebhookSignature,
 } from '../src/observability/notification/webhook-notification-adapter.js';
-import { PagerDutyNotificationAdapter } from '../src/observability/notification/pagerduty-notification-adapter.js';
-import { OpsGenieNotificationAdapter } from '../src/observability/notification/opsgenie-notification-adapter.js';
 import { DistributedSessionCacheService } from '../src/auth/distributed-session-cache.js';
-import { VerifiedSessions, type VerifiedPrincipal } from '../src/prisma/verified-sessions.js';
-import { PrismaService } from '../src/prisma/prisma.service.js';
-
-import { testUrls } from './database-fixtures.js';
+import { VerifiedSessions } from '../src/prisma/verified-sessions.js';
 import { config as dotenvConfig } from 'dotenv';
 import { resolve } from 'node:path';
 
@@ -70,7 +61,7 @@ describe('Phase 9 Step 9.6: Part A Mandatory Security & Governance Gate', () => 
 
     const retentionService = new AuditRetentionService(mockRepo);
     const result = await retentionService.canPurgeRecord(
-      'CLINICAL_ADULT',
+      'ADULT',
       new Date('2000-01-01'),
       'c-test',
       'AE', // UAE jurisdiction with no approved policy
@@ -88,15 +79,20 @@ describe('Phase 9 Step 9.6: Part A Mandatory Security & Governance Gate', () => 
           return {
             id: 'pol-sa-v2',
             jurisdiction: 'SA',
-            recordCategory: 'CLINICAL_ADULT',
+            recordCategory: 'ADULT',
             approvedMinimumYears: 10,
-            triggerType: 'DISCHARGE_OR_LAST_CONTACT',
+            triggerType: 'LAST_TREATMENT',
             approvingAuthority: 'Saudi Ministry of Health',
             legalBasis: 'Executive Regulation for Healthcare Law Art. 34',
             version: 2,
             status: 'APPROVED',
+            applicableExceptions: [],
             destructionApprovalRequired: false,
+            approvedByUserId: null,
+            revisionHistory: null,
             effectiveDate: '2026-01-01T00:00:00.000Z',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
           };
         }
         return null;
@@ -108,13 +104,13 @@ describe('Phase 9 Step 9.6: Part A Mandatory Security & Governance Gate', () => 
 
     // Record from 5 years ago cannot be purged (10 year requirement)
     const fiveYearsAgo = new Date(Date.now() - 5 * 365.25 * 24 * 3600 * 1000);
-    const checkActive = await retentionService.canPurgeRecord('CLINICAL_ADULT', fiveYearsAgo, 'c-1', 'SA');
+    const checkActive = await retentionService.canPurgeRecord('ADULT', fiveYearsAgo, 'c-1', 'SA');
     assert.equal(checkActive.canPurge, false);
     assert.equal(checkActive.reason, 'RETENTION_PERIOD_ACTIVE');
 
     // Record from 12 years ago can be purged
     const twelveYearsAgo = new Date(Date.now() - 12 * 365.25 * 24 * 3600 * 1000);
-    const checkExpired = await retentionService.canPurgeRecord('CLINICAL_ADULT', twelveYearsAgo, 'c-1', 'SA');
+    const checkExpired = await retentionService.canPurgeRecord('ADULT', twelveYearsAgo, 'c-1', 'SA');
     assert.equal(checkExpired.canPurge, true);
   });
 
@@ -124,19 +120,27 @@ describe('Phase 9 Step 9.6: Part A Mandatory Security & Governance Gate', () => 
       findApprovedPolicy: async () => ({
         id: 'pol-sa-v1',
         jurisdiction: 'SA',
-        recordCategory: 'CLINICAL_ADULT',
+        recordCategory: 'ADULT',
         approvedMinimumYears: 10,
-        triggerType: 'EVENT_TIMESTAMP',
+        triggerType: 'RECORD_CREATION',
         version: 1,
         status: 'APPROVED',
+        approvingAuthority: 'Saudi MOH',
+        legalBasis: 'Statute',
+        applicableExceptions: [],
         destructionApprovalRequired: false,
+        approvedByUserId: null,
+        revisionHistory: null,
+        effectiveDate: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       }),
       isLegalHoldActive: async () => true, // Hold is active!
     } as unknown as AuditRetentionRepository;
 
     const retentionService = new AuditRetentionService(mockRepo);
     const thirtyYearsAgo = new Date(Date.now() - 30 * 365.25 * 24 * 3600 * 1000);
-    const check = await retentionService.canPurgeRecord('CLINICAL_ADULT', thirtyYearsAgo, 'c-1', 'SA');
+    const check = await retentionService.canPurgeRecord('ADULT', thirtyYearsAgo, 'c-1', 'SA');
 
     assert.equal(check.canPurge, false);
     assert.equal(check.reason, 'LEGAL_HOLD_ACTIVE');
@@ -225,7 +229,7 @@ describe('Phase 9 Step 9.6: Part A Mandatory Security & Governance Gate', () => 
       checkpointVersion: 2,
       custodyKeyId: 'custody-v1',
       clinicId: 'c-test',
-      category: 'CLINICAL_ADULT',
+      category: 'ADULT',
       periodStart: new Date('2026-01-01T00:00:00Z').toISOString(),
       periodEnd: new Date('2026-01-01T23:59:59Z').toISOString(),
       recordCount: 10,

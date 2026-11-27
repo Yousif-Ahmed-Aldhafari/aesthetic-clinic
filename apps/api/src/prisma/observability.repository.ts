@@ -309,7 +309,7 @@ export class ObservabilityRepository {
         return candidates.map((c) => ({
           ...this.mapOutbox(c),
           status: 'PROCESSING' as const,
-          leasedUntil: leaseExpiry,
+          leasedUntil: leaseExpiry.toISOString(),
           leasedBy: workerId,
         }));
       }
