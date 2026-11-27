@@ -1,0 +1,72 @@
+name: Release Verification and Disaster Recovery
+
+on:
+  push:
+    branches: [main, 'phase/9-enterprise-infrastructure']
+  pull_request:
+    branches: [main, 'phase/9-enterprise-infrastructure']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  disaster-recovery-and-release:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16.10-bookworm
+        env: { POSTGRES_PASSWORD: ci-ephemeral-password }
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PGPASSWORD: ci-ephemeral-password
+      DATABASE_URL: postgresql://lamssa_dev_app:ci-runtime@127.0.0.1:5432/lamssa_dev?schema=public
+      MIGRATION_DATABASE_URL: postgresql://lamssa_dev_migrator:ci-migrator@127.0.0.1:5432/lamssa_dev?schema=public
+      TEST_DATABASE_URL: postgresql://lamssa_test_app:ci-runtime@127.0.0.1:5432/lamssa_test?schema=public
+      TEST_MIGRATION_DATABASE_URL: postgresql://lamssa_test_migrator:ci-migrator@127.0.0.1:5432/lamssa_test?schema=public
+      BACKUP_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      AUDIT_INDEPENDENT_CUSTODY_SECRET: "ci-custody-secret-independent-0123456789abcdef"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.21.0, cache: npm }
+      - run: npm ci
+      - name: Create isolated CI databases and restricted runtime roles
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE lamssa_dev_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD 'ci-migrator';
+          CREATE ROLE lamssa_test_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD 'ci-migrator';
+          CREATE ROLE lamssa_dev_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD 'ci-runtime';
+          CREATE ROLE lamssa_test_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD 'ci-runtime';
+          CREATE DATABASE lamssa_dev OWNER lamssa_dev_migrator;
+          CREATE DATABASE lamssa_test OWNER lamssa_test_migrator;
+          SQL
+      - run: npm run db:migrate
+      - run: npm run db:migrate:test
+      - name: Apply runtime access grants
+        run: |
+          RUNTIME_DATABASE_ROLE=lamssa_dev_app node scripts/grant-database-access.mjs
+          RUNTIME_DATABASE_ROLE=lamssa_test_app MIGRATION_DATABASE_URL="$TEST_MIGRATION_DATABASE_URL" node scripts/grant-database-access.mjs
+
+      - name: Verify Architecture and Infrastructure Boundaries
+        run: |
+          npm run check:boundaries
+          npm run check:deployment
+          node scripts/check-infrastructure.mjs
+
+      - name: Run Disaster Recovery Verification Drill
+        run: node scripts/dr-restore.mjs --drill
+
+      - name: Verify Recovery Consistency Manifest
+        run: node scripts/verify-recovery-consistency.mjs
+
+      - name: Run Phase 9 Step 9.6 Safety Gate & Failure Injection Tests
+        run: |
+          npx tsx --test apps/api/test/phase-9-step-9-6-part-a-safety-gate.test.ts
+          npx tsx --test apps/api/test/phase-9-step-9-6-failure-injection.test.ts

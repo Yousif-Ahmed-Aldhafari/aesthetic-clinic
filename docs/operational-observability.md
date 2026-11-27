@@ -106,3 +106,29 @@ The logging interceptor and logger services automatically redact all sensitive f
 ### 3. Verification & Compliance
 - Automatic unit tests (`observability.test.js`) and database integration tests verify that attempting to log objects containing PHI or credentials outputs `[REDACTED]` or `[FILTERED]`.
 - Integration adapters (`base.adapter.ts`) sanitize all outbound request/response payloads before writing operational logs, guaranteeing zero-PHI transmission to log aggregators.
+
+---
+
+## 6. Phase 9 Enterprise Observability & Alert Routing Evolution (Step 9.1 & Step 9.5)
+
+### Baseline Audit Finding: In-Memory Alerting Limitation
+An independent audit of `apps/api/src/observability/alerting.service.ts` in Step 9.1 confirms that alert records are stored strictly in an in-memory `Map<string, AlertRecord>`. Consequently:
+1. Active alert states and 15-minute deduplication tracking do not survive application container restarts.
+2. Alert notifications are not dispatched to external channels (PagerDuty, Opsgenie, Webhook, SMS, Slack).
+3. Alert delivery cannot be claimed as operationally effective until a live external delivery path is configured and tested.
+
+### Target Architecture (Step 9.5 Deliverables - COMPLETED)
+- **Durable Alert Dispatch Engine**: `OperationalAlertService` and transactional `AlertOutboxDispatcher` provide persistent alerts in PostgreSQL (Migration 046), multi-instance deduplication, distributed lease acquisition (`SKIP LOCKED`), exponential backoff with jitter, dead-letter routing, and graceful lease release on pod termination.
+- **External Notification Adapters**: `WebhookNotificationAdapter` with HMAC-SHA256 signature verification, alongside fail-safe `PagerDutyNotificationAdapter` and `OpsGenieNotificationAdapter`.
+- **Centralized Log Pipeline & OpenTelemetry**: Container JSON logs with deep recursive PII/PHI redaction, W3C trace context propagation, SQL literal stripping, and low-cardinality Prometheus metrics protection.
+- **Audit Retention & WORM Archival**: `AuditRetentionService` enforces statutory retention (Adult 10y, Pediatric 28y, Obstetric 25y, Financial 10y, Security 3y), unconditional legal hold protection, and WORM archive sealing with rolling SHA-256 hash chains verified by `AuditIntegrityVerifier`.
+
+---
+
+## 7. Step 9.5 Implementation Verification Reference
+Full implementation and multi-instance concurrency testing are detailed in:
+- [docs/phase-9-step-9-5-acceptance.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-9-step-9-5-acceptance.md)
+- [docs/durable-alerting-and-escalation.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/durable-alerting-and-escalation.md)
+- [docs/centralized-logging-and-tracing.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/centralized-logging-and-tracing.md)
+- [docs/clinical-audit-retention-and-worm.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/clinical-audit-retention-and-worm.md)
+- [docs/operational-incident-response.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/operational-incident-response.md)

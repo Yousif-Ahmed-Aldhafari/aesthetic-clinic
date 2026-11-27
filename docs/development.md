@@ -1,5 +1,61 @@
 # Development setup
 
+## Phase 9.5 durable observability, clinical audit retention, alert routing & incident response
+
+- Migration: `apps/api/prisma/migrations/20261127000100_durable_observability_and_audit_retention/migration.sql` creates 5 models under `FORCE ROW LEVEL SECURITY`: `OperationalAlert`, `AlertOutboxMessage`, `OperationalIncident`, `AuditArchiveCheckpoint`, and `AuditLegalHold`. Total migrations: 46.
+- Architecture Layering: Repositories `apps/api/src/prisma/observability.repository.ts` and `apps/api/src/prisma/audit-retention.repository.ts` isolate all Prisma calls from business domain services in compliance with `scripts/check-database-boundaries.mjs`.
+- Core Services:
+  - `apps/api/src/observability/operational-alert.service.ts`: Multi-instance alert deduplication and lifecycle management.
+  - `apps/api/src/observability/alert-outbox-dispatcher.ts`: Transactional outbox with distributed leasing (`SKIP LOCKED`), exponential backoff, and dead-letter queue.
+  - `apps/api/src/observability/notification/`: Notification adapters (`WebhookNotificationAdapter` with HMAC-SHA256, `PagerDutyNotificationAdapter`, `OpsGenieNotificationAdapter`).
+  - `apps/api/src/observability/telemetry.service.ts`: W3C trace context, SQL literal stripping, low-cardinality Prometheus metrics.
+  - `apps/api/src/observability/incident-response.service.ts`: Operational incident lifecycle (`INC-OPS-YYYYMMDD-XXX`) segregated from clinical adverse events.
+  - `apps/api/src/audit/audit-retention.service.ts`: Statutory retention rules (Adult 10y, Pediatric 28y, Obstetric 25y, Financial 10y, Security 3y) and active legal hold enforcement.
+  - `apps/api/src/audit/audit-archival.service.ts`: WORM archive sealing, rolling SHA-256 hash chains, HMAC-SHA256 manifest signature.
+  - `apps/api/src/audit/audit-integrity-verifier.ts`: Continuous verification worker dispatching `P1_CRITICAL` alerts on tamper detection.
+- Infrastructure: `deploy/kubernetes/12-otel-collector.yaml` and monitoring Service Account in `deploy/kubernetes/01-service-accounts.yaml`.
+- Verification Commands:
+  - `npm test`: 454 unit tests passing (428 API, 26 Web).
+  - `npx tsx --test apps/api/test/phase-9-step-9-5-observability-retention.test.ts`: 28 multi-instance test scenarios passing.
+  - `npm run test:infra`: 10 infrastructure policy checks + 15 connection pooling security checks passing.
+  - `npm run check:deployment`: Deployment security invariants passing.
+  - `npm run check:boundaries`: Zero boundary violations.
+  - `npm run test:db`: 486 database integration tests passing (1 intentional CREATEDB skip).
+  - `npm run test:browser`: Browser smoke tests passing across all specialties.
+- Documentation: `docs/phase-9-step-9-5-acceptance.md`, `docs/durable-alerting-and-escalation.md`, `docs/centralized-logging-and-tracing.md`, `docs/clinical-audit-retention-and-worm.md`, and `docs/operational-incident-response.md`.
+
+## Phase 9.4 multi-branch scalability, connection management, distributed reliability & high availability
+
+- Platform Components:
+  - `apps/api/src/prisma/connection-management.service.ts`: PostgreSQL connection pool bounding, transient error classification, retry safety guard, and graceful pool draining.
+  - `infra/modules/postgres/`: Cloud SQL Regional HA modeling spanning primary `me-central2-a` and standby `me-central2-b` with `max_connections = 200`.
+  - `apps/api/src/events/distributed-event-bus.ts`: Distributed event bus with Redis Pub/Sub transport, local fallback, branch channel scoping (`clinic:<clinicId>:branch:<branchId>:queue`), 60s deduplication, and zero PHI.
+  - `apps/api/src/auth/distributed-session-cache.ts`: Distributed session cache with SHA-256 hashed keys, 60s TTL, revocation invalidation, and authoritative PostgreSQL `Session` table fallback.
+- Verification Commands:
+  - `npm test`: 448 unit tests passing (422 API, 26 Web), including the 20 new tests in `apps/api/test/phase-9-step-9-4-scaling-ha.test.ts`.
+  - `node --test apps/api/dist-test/test/phase-9-step-9-4-scaling-ha.test.js`: 20 scalability, connection management, and HA tests passing.
+  - `node scripts/check-infrastructure.mjs`: 10 infrastructure policy checks passing.
+  - `node scripts/test-connection-pooling.mjs`: 15 connection pooling security checks passing.
+  - `npm run test:db`: 486 database integration tests passing (1 intentional CREATEDB skip).
+  - `npm run test:browser`: 51 browser smoke journeys passing.
+- Documentation: `docs/phase-9-step-9-4-acceptance.md`, `docs/multi-branch-scalability.md`, `docs/postgresql-connection-management.md`, `docs/distributed-events-and-reliability.md`, and `docs/high-availability-and-failover.md`.
+
+## Phase 9.3 production cryptographic custody, secret vault integration & stateless clinical asset storage
+
+- Provider Implementations:
+  - `apps/api/src/kms/google-cloud-kms.provider.ts`: Google Cloud KMS provider anchoring envelope encryption in FIPS 140-3 Level 3 Cloud HSM (`me-central2` Dammam).
+  - `apps/api/src/config/google-secret-manager.provider.ts`: Google Cloud Secret Manager vault provider with 300s in-memory TTL caching and Workload Identity federation.
+  - `apps/api/src/identity/google-cloud-storage.asset-store.ts`: Google Cloud Storage asset store with CMEK, tenant prefix isolation, and path traversal defense.
+  - `apps/api/src/clinical-orders/clinical-orders.controller.ts`: Authorized reverse-proxy streaming endpoint `@Get('documents/:documentId/stream')`.
+  - `scripts/migrate-clinical-assets.mjs`: CLI migration engine supporting `--dry-run`, `--resume`, SHA-256 verification, and audit reports.
+- Verification Commands:
+  - `npm test`: 428 unit tests passing (402 API, 26 Web), including the 28 new security scenarios in `apps/api/test/phase-9-step-9-3-crypto-storage.test.ts`.
+  - `node scripts/check-infrastructure.mjs`: 10 infrastructure policy checks passing.
+  - `node scripts/test-connection-pooling.mjs`: 15 connection pooling security checks passing.
+  - `npm run test:db`: 486 database integration tests passing (1 intentional CREATEDB skip).
+  - `npm run test:browser`: 51 browser smoke journeys passing.
+- Documentation: `docs/phase-9-step-9-3-acceptance.md`, `docs/production-kms-and-key-custody.md`, `docs/cloud-secret-management.md`, `docs/cloud-clinical-asset-storage.md`, and `docs/clinical-asset-migration.md`.
+
 ## Phase 8.7 final multi-specialty clinical integrity, security & release acceptance
 
 All 45 migrations applied across `lamssa_dev` and `lamssa_test`. Total migrations: 45.
@@ -1949,3 +2005,22 @@ Run `npm run db:migrate`, `npm run db:migrate:test`, and `npm run db:grant` afte
 | `git diff --check` | Exit 0; clean whitespace across all tracked and modified files |
 | RLS Audit | 114 core tenant tables under FORCE RLS (143 total in public), 96 security functions in `lamssa_security` (28 locked `SECURITY DEFINER` functions with fixed `search_path=pg_catalog, pg_temp` and zero public execute grants) |
 | Final Acceptance Verdict | Code integration readiness: **READY FOR CODE MERGE**; Production clinical deployment: **NOT READY FOR PRODUCTION** (see [phase-6-final-acceptance.md](phase-6-final-acceptance.md)) |
+
+## Phase 9 Step 9.2 infrastructure & connection pooling verification record (2026-11-20)
+
+| Command / Check | Actual Result |
+| :--- | :--- |
+| `npm run check:boundaries` | Exit 0; strict database boundary validation passed |
+| `npm run check:deployment` | Exit 0; deployment configuration invariants verified |
+| `npm run test:infra` | Exit 0; 10 infrastructure policy checks passed, 7 PostgreSQL connection pooling & tenant isolation tests passed |
+| `npm run db:validate` | Exit 0; Prisma schema valid |
+| `npm run db:generate` | Exit 0; Prisma Client generated |
+| `npm run db:status` | Exit 0; 45 migrations found on `lamssa_dev`, schema up to date |
+| `npm run db:status:test` | Exit 0; 45 migrations found on `lamssa_test`, schema up to date |
+| `npm test` | Exit 0; 400 unit tests passed (374 API + 26 Web, 0 failed) |
+| `npm run test:db` | Exit 0; 486 database integration tests passed (1 intentional CREATEDB skip, 0 failed across 44 test suites) |
+| `npm run build` | Exit 0; `@lamssa/web` (Vite) and `@lamssa/api` (TypeScript) compiled cleanly |
+| `npm run test:browser` | Exit 0; 51 checks passed in real headless Chrome, 0 runtime errors |
+| `git diff --check` | Exit 0; clean whitespace across all tracked and modified files |
+| Infrastructure Verification | 8 OpenTofu modular IaC modules, 3 environment configurations, 12 Restricted Kubernetes manifests, and 7 connection pooling isolation tests passing |
+| Step 9.2 Verdict | Code and infrastructure implementation readiness: **READY FOR STEP 9.3**; Production clinical deployment: **NOT READY FOR PRODUCTION** (see [phase-9-step-9-2-acceptance.md](phase-9-step-9-2-acceptance.md)) |

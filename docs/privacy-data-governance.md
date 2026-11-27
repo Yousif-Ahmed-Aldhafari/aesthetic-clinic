@@ -1,5 +1,17 @@
 # Phase 2, Step 2.3 — Privacy, Data Retention and Data Governance
 
+## Phase 9.5 clinical audit retention, statutory limits & legal hold addendum
+
+In Phase 9 Step 9.5, statutory audit retention policies, legal holds, and immutable WORM cryptographic archival are formalized:
+- **Statutory Retention Categories**:
+  - `ADULT`: 10 years statutory preservation.
+  - `PEDIATRIC`: 28 years statutory preservation (10 years post age of majority).
+  - `OBSTETRIC`: 25 years statutory preservation.
+  - `FINANCIAL`: 10 years statutory tax and accounting retention.
+  - `SECURITY`: 3 years authentication and authorization audit retention.
+- **Unconditional Legal Hold Protection**: Active `AuditLegalHold` records unconditionally block all purges and deletions of records across the clinical and financial domain, regardless of statutory age.
+- **WORM Cryptographic Checkpoint Sealing**: Checkpoints are sealed with continuous SHA-256 rolling hash chains and HMAC-SHA256 manifest signatures. Any modification to audit records or sequence gaps triggers an immediate `P1_CRITICAL` alert via `AuditIntegrityVerifier`.
+
 ## Phase 3.1 clinical data addendum
 
 Clinical encounters, notes, amendments, allergies, medications, assessments, and medical history are `SENSITIVE_PERSONAL`. They are covered by encrypted database backups but deliberately excluded from the current administrative export. Retention remains dry-run only; no clinical row is automatically deleted. Export scope, legal holds, access disclosure, and jurisdiction-specific retention require clinical/legal approval.
@@ -289,7 +301,7 @@ All automated verification gates for Step 2.3 passed cleanly:
 - **Remote TLS Mandate**: Production configuration validator mandates verified TLS (`sslmode=verify-full`) for remote production databases.
 
 ### 12.3 Disaster Recovery, Tamper Evidence & Saudi Data Sovereignty (Step 7.3)
-- **Saudi Data Sovereignty Compliance**: Under NDMO, PDPL, and Saudi Cloud Computing Regulatory Framework, zero production health records, patient identities, or backup artifacts are transferred across national borders. Secondary DR sites are strictly located in-kingdom (Riyadh `me-central-1` primary, Jeddah `me-central-2` DR).
+- **Saudi Data Sovereignty Compliance**: Under NDMO, PDPL, and Saudi Cloud Computing Regulatory Framework, zero production health records, patient identities, or backup artifacts are transferred across national borders. Secondary DR sites are strictly located in-kingdom (e.g., Dammam `me-central2` primary, Jeddah / Riyadh secondary DR).
 - **HMAC-SHA256 Signed DR Manifests**: Disaster recovery manifests link encrypted database dumps, clinic asset/document archives, and KMS metadata under a cryptographic signature, preventing manifest tampering or asset desynchronization.
 - **Dual-Mode Recovery Drills**: Regular non-destructive drills (`npm run dr:drill`) verify database TOC (157 tables, 735 RLS policies, 39 migrations) and asset archives without modifying live data.
 - **Asset-to-Database Consistency**: `scripts/verify-asset-consistency.mjs` verifies file existence, permissions (`0600`/`0640`), and SHA-256 digests against database metadata, eliminating orphaned or tampered clinical records. See [docs/disaster-recovery-and-resilience.md](disaster-recovery-and-resilience.md).

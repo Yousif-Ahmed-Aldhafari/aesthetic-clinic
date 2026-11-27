@@ -1,5 +1,5 @@
 const SENSITIVE_KEY_REGEX =
-  /(password|token|secret|cookie|credential|card|cvv|pan|iban|authorization|csrf|medical|diagnosis|clinical|symptom|prescription|treatment|nationalid|passport|totp|recoverycode|base32secret|encryptionkey|notes|history)/i;
+  /(password|token|secret|cookie|credential|card|cvv|pan|iban|authorization|csrf|medical|diagnosis|clinical|symptom|prescription|treatment|nationalid|passport|totp|recoverycode|base32secret|encryptionkey|notes|history|allergy|examination|assessment|chiefcomplaint|patientname|patientdob|mrn)/i;
 
 /**
  * Mask IP address for privacy compliance (IPv4 /24, IPv6 /48).
@@ -35,15 +35,32 @@ export function maskIpAddress(ip: string | null | undefined): string | null {
  * Recursively scrubs sensitive credentials, tokens, PII, and medical details from log data.
  */
 export function redactSensitiveData(input: unknown, depth = 0): unknown {
-  if (depth > 5) return '[TRUNCATED_DEPTH]';
+  if (depth > 6) return '[TRUNCATED_DEPTH]';
   if (input === null || input === undefined) return input;
 
+  if (input instanceof Error) {
+    return {
+      name: input.name,
+      message: typeof input.message === 'string' ? (redactSensitiveData(input.message, depth + 1) as string) : String(input.message),
+      stack: input.stack ? input.stack.split('\n').slice(0, 10).join('\n') : undefined,
+      cause: input.cause ? redactSensitiveData(input.cause, depth + 1) : undefined,
+    };
+  }
+
   if (typeof input === 'string') {
-    // Truncate excessively long strings
-    if (input.length > 2000) {
-      return `${input.slice(0, 2000)}...[TRUNCATED_${input.length - 2000}_BYTES]`;
+    // Check if the string itself contains obvious sensitive patterns (e.g. Bearer token, password=)
+    let scrubbed = input;
+    if (/bearer\s+[a-zA-Z0-9_\-\.]+/i.test(scrubbed)) {
+      scrubbed = scrubbed.replace(/bearer\s+[a-zA-Z0-9_\-\.]+/gi, 'Bearer [REDACTED_TOKEN]');
     }
-    return input;
+    if (/(?:password|secret|token)=([^\s&]+)/i.test(scrubbed)) {
+      scrubbed = scrubbed.replace(/(?:password|secret|token)=([^\s&]+)/gi, '$1=[REDACTED]');
+    }
+    // Truncate excessively long strings
+    if (scrubbed.length > 2000) {
+      return `${scrubbed.slice(0, 2000)}...[TRUNCATED_${scrubbed.length - 2000}_BYTES]`;
+    }
+    return scrubbed;
   }
 
   if (typeof input === 'number' || typeof input === 'boolean') {

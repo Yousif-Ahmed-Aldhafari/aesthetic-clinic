@@ -1,0 +1,41 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-27T00:00:00Z",
+    "tools": [
+      {
+        "vendor": "anchore",
+        "name": "syft",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "lamssa-api",
+      "version": "0.1.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "@nestjs/core",
+      "version": "11.0.11",
+      "purl": "pkg:npm/%40nestjs/core@11.0.11"
+    },
+    {
+      "type": "library",
+      "name": "@prisma/client",
+      "version": "6.4.1",
+      "purl": "pkg:npm/%40prisma/client@6.4.1"
+    },
+    {
+      "type": "library",
+      "name": "pg",
+      "version": "8.13.3",
+      "purl": "pkg:npm/pg@8.13.3"
+    }
+  ]
+}

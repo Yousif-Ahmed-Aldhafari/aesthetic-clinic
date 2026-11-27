@@ -61,6 +61,99 @@ export interface MetricsSnapshot {
 
 export type AlertSeverity = 'info' | 'warning' | 'critical';
 
+export type OperationalAlertSeverity = 'P1_CRITICAL' | 'P2_MAJOR' | 'P3_WARNING' | 'P4_INFO';
+export type OperationalAlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+export type AlertNotificationChannel = 'WEBHOOK' | 'PAGERDUTY' | 'OPSGENIE' | 'EMAIL';
+export type AlertOutboxStatus = 'PENDING' | 'PROCESSING' | 'DELIVERED' | 'FAILED' | 'DEAD_LETTER';
+export type OperationalIncidentStatus = 'DETECTION' | 'INVESTIGATION' | 'CONTAINMENT' | 'RECOVERY' | 'POST_INCIDENT_REVIEW' | 'CLOSED';
+export type AuditRetentionCategory = 'ADULT' | 'PEDIATRIC' | 'OBSTETRIC' | 'FINANCIAL' | 'SECURITY';
+export type AuditLegalHoldStatus = 'ACTIVE' | 'RELEASED';
+
+export interface DurableAlertInput {
+  clinicId?: string | null;
+  subsystem: string;
+  severity: OperationalAlertSeverity;
+  ruleKey: string;
+  title: string;
+  description: string;
+  deduplicationKey: string;
+  evidence?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface OperationalAlertRecord {
+  id: string;
+  clinicId: string | null;
+  subsystem: string;
+  severity: OperationalAlertSeverity;
+  ruleKey: string;
+  title: string;
+  description: string;
+  deduplicationKey: string;
+  status: OperationalAlertStatus;
+  eventCount: number;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedByUserId: string | null;
+  resolvedAt: string | null;
+  resolvedByUserId: string | null;
+  evidence: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutboxMessageRecord {
+  id: string;
+  alertId: string;
+  clinicId: string | null;
+  channel: AlertNotificationChannel;
+  payload: Record<string, unknown>;
+  status: AlertOutboxStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  leasedUntil: string | null;
+  leasedBy: string | null;
+  deliveredAt: string | null;
+  lastError: string | null;
+  idempotencyKey: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperationalIncidentRecord {
+  id: string;
+  clinicId: string | null;
+  incidentNumber: string;
+  title: string;
+  summary: string;
+  severity: OperationalAlertSeverity;
+  status: OperationalIncidentStatus;
+  leadResponderId: string | null;
+  openedAt: string;
+  containedAt: string | null;
+  recoveredAt: string | null;
+  closedAt: string | null;
+  postIncidentReview: string | null;
+  affectedSubsystems: string[];
+  relatedAlertIds: string[];
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IncidentCreationInput {
+  clinicId?: string | null;
+  title: string;
+  summary: string;
+  severity: OperationalAlertSeverity;
+  affectedSubsystems?: string[];
+  relatedAlertIds?: string[];
+  metadata?: Record<string, unknown> | null;
+}
+
 export interface AlertRecord {
   id: string;
   ruleId: string;
