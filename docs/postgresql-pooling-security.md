@@ -122,3 +122,13 @@ Based on the verified results from Step 9.2 and Step 9.3:
 1. **Verified Safe Default Mode**: **Direct connection pooling with application-side pool management (`@prisma/adapter-pg` / `pg.Pool`)**. This mode avoids external proxy single points of failure, supports full prepared statement caching, and guarantees 100% tenant isolation via transaction-local scoping.
 2. **Optional Proxy Mode**: **PgBouncer in `transaction` pooling mode** with `pgbouncer=true` parameter in Prisma connection strings. Safe when PgBouncer binaries are available and configured.
 3. **Migration Role Rule**: Migration jobs (`lamssa_migrator`) must **never connect through PgBouncer in transaction mode**. Migrations require direct connections to PostgreSQL port 5432 with DDL transaction locks.
+
+---
+
+## 7. Step 9.4 Architectural Enhancements: ConnectionManagementService
+
+Step 9.4 further hardened direct connection pooling through `ConnectionManagementService` (`apps/api/src/prisma/connection-management.service.ts`):
+1. **Bounded Concurrency:** Configures pool size per container pod (default 15) to maintain an aggregate connection limit across all replicas well within Cloud SQL's `max_connections = 200`.
+2. **Transient Error Classification:** Classifies PostgreSQL errors (`40001`, `40P01`, `57P01`, `57P03`, `08006`, `08001`) to support automated recovery during failover.
+3. **Retry Safety Guard:** Disallows blind retries on non-idempotent operations (`isRetrySafe = false`), preventing duplicate financial postings or inventory deductions.
+4. **Graceful Draining on Shutdown:** Hooks into `onApplicationShutdown` to stop accepting new transactions and drain existing queries (up to 10s timeout) before releasing connections cleanly.

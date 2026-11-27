@@ -21,6 +21,9 @@ import { ConfigModule } from '@nestjs/config';
 import { resolve } from 'node:path';
 import { validateEnvironment } from './config/environment.js';
 import { SecretVaultService } from './config/secret-vault.service.js';
+import { ConnectionManagementService } from './prisma/connection-management.service.js';
+import { DistributedEventBusService } from './events/distributed-event-bus.js';
+import { DistributedSessionCacheService } from './auth/distributed-session-cache.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicBrandingController } from './clinics/public-branding.controller.js';
 import { PublicBrandingService } from './clinics/public-branding.service.js';
@@ -100,7 +103,10 @@ import { OrthopedicsPhysiotherapyModule } from './orthopedics-physiotherapy/orth
     QueueStreams,
     PublicBrandingService,
     SecretVaultService,
+    ConnectionManagementService,
+    DistributedEventBusService,
+    DistributedSessionCacheService,
   ],
-  exports: [SecretVaultService],
+  exports: [SecretVaultService, ConnectionManagementService, DistributedEventBusService, DistributedSessionCacheService],
 })
 export class AppModule {}

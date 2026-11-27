@@ -64,6 +64,12 @@ export interface SecretVault {
    - `SecretAccessDeniedError`: Thrown when IAM permissions or VPC Service Controls deny access.
 4. **Local Emulation & Test Transport:** The provider supports dependency injection of a custom transport or local simulation dictionary, permitting offline verification and fault injection without connecting live cloud credentials.
 
+### 3.2 Integration with Scalability & Session Services (Step 9.4)
+Secrets provisioned through GSM dynamically configure the platform's distributed reliability components:
+- `DATABASE_URL` credentials feed the `ConnectionManagementService` with bounded connection pool parameters.
+- `REDIS_URL` credentials configure the `DistributedSessionCacheService` and `DistributedEventBusService`, providing authenticated Redis cluster access across application replicas while supporting seamless fallback if unavailable.
+
+
 ---
 
 ## 4. Secret Lifecycle & Rotation Runbook

@@ -60,16 +60,17 @@ infra/
 - **OIDC Federation**: Automatically creates and links an OIDC identity provider enabling Kubernetes Service Accounts to assume cloud IAM roles via STS.
 
 ### 3.3 PostgreSQL HA (`infra/modules/postgres`)
-- **Engine**: PostgreSQL 16.3 on `gp3` storage with storage auto-scaling.
-- **High Availability**: Multi-AZ synchronous standby replication enabled (`multi_az = true`).
-- **Network Isolation**: `publicly_accessible = false` strictly enforced.
-- **Storage Encryption**: Storage encrypted at rest using Customer Managed KMS Key (`storage_encrypted = true`).
-- **Hardened Parameter Group**: Enforces `password_encryption = scram-sha-256`, `rds.force_ssl = 1`, and `statement_timeout = 30000`.
+- **Engine**: PostgreSQL 16 on Google Cloud SQL Regional High Availability.
+- **High Availability**: Multi-zone synchronous standby replication enabled (`availability_type = "REGIONAL"`).
+- **Zone Placement**: `location_preference` specifies primary zone (`primary_zone = "me-central2-a"`) and secondary standby zone (`secondary_zone = "me-central2-b"`).
+- **Network Isolation**: `ipv4_enabled = false` and private VPC peering network strictly enforced.
+- **Storage Encryption**: Storage encrypted at rest using Customer Managed KMS Key in `me-central2`.
+- **Database Flags**: Enforces `password_encryption = scram-sha-256`, `max_connections = 200` (matching the application pod connection budget), and SSL enforcement.
 
 ### 3.4 Object Storage (`infra/modules/object-storage`)
 - **Private Buckets**: Strict public access prevention (`google_storage_bucket.public_access_prevention = "enforced"`).
 - **Server-Side Encryption**: Default CMEK using Google Cloud KMS customer-managed key in `me-central2`.
-- **Object Lock WORM**: Retention policies with Bucket Lock enabled in Compliance Mode for clinical documents and backups to guarantee non-erasable audit and backup integrity.
+- **Object Lock WORM Approval Gate**: Retention policies with Bucket Lock are gated behind `enable_bucket_lock_compliance` (default `false`). When enabled, compliance mode guarantees non-erasable audit and backup integrity.
 - **Stateless Runtime Integration**: Application layer consumes GCS via `GoogleCloudStorageAssetStore` and reverse-proxy streaming endpoint `/stream`. See [docs/cloud-clinical-asset-storage.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/cloud-clinical-asset-storage.md).
 
 ### 3.5 Cloud KMS (`infra/modules/kms`)

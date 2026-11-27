@@ -104,4 +104,4 @@ Network policies enforce zero-trust network microsegmentation:
   - Scale-up trigger: CPU > 70% or Memory > 75%.
   - Scale-down stabilization: 300 seconds to prevent thrashing.
 - **Pod Disruption Budget (PDB)**:
-  - `minAvailable: 2` guarantees that during node upgrades, draining, or involuntary disruptions, at least 2 application pods remain actively serving clinical traffic.
+  - `maxUnavailable: 1` (`deploy/kubernetes/10-pdb.yaml`) guarantees that during node upgrades, draining, or involuntary disruptions, exactly 1 pod can be evicted at a time, avoiding node-drain deadlocks on 2-replica deployments while preserving high availability.

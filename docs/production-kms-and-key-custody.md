@@ -83,6 +83,14 @@ For local development, integration testing, and CI environments without billable
 - The provider accepts an optional `transport` parameter adhering to the Cloud KMS API contract.
 - If no custom transport or GCP credentials are provided, `GoogleCloudKmsProvider` operates in safe local simulation mode using a dedicated local master key, enabling full functional testing without network or billing dependencies.
 
+### 3.3 Castagnoli CRC32C Integrity & Transport Verification
+As mandated by Cloud KMS API specifications to guard against in-flight bit corruption:
+- `GoogleCloudKmsProvider` computes RFC-compliant Castagnoli CRC32C checksums using the standard lookup polynomial `0x82F63B78` (`computeCrc32c`).
+- In `wrapKey`, computes and attaches `plaintextCrc32c` in the request and validates `ciphertextCrc32c` from the response.
+- In `unwrapKey`, attaches `ciphertextCrc32c` in the request and validates `plaintextCrc32c` from the response.
+- Any mismatch raises an immediate integrity error before plaintext keys are consumed.
+
+
 ---
 
 ## 4. Key Lifecycle, Rotation & Deletion Governance

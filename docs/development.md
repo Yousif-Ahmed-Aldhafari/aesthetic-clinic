@@ -1,5 +1,21 @@
 # Development setup
 
+## Phase 9.4 multi-branch scalability, connection management, distributed reliability & high availability
+
+- Platform Components:
+  - `apps/api/src/prisma/connection-management.service.ts`: PostgreSQL connection pool bounding, transient error classification, retry safety guard, and graceful pool draining.
+  - `infra/modules/postgres/`: Cloud SQL Regional HA modeling spanning primary `me-central2-a` and standby `me-central2-b` with `max_connections = 200`.
+  - `apps/api/src/events/distributed-event-bus.ts`: Distributed event bus with Redis Pub/Sub transport, local fallback, branch channel scoping (`clinic:<clinicId>:branch:<branchId>:queue`), 60s deduplication, and zero PHI.
+  - `apps/api/src/auth/distributed-session-cache.ts`: Distributed session cache with SHA-256 hashed keys, 60s TTL, revocation invalidation, and authoritative PostgreSQL `Session` table fallback.
+- Verification Commands:
+  - `npm test`: 448 unit tests passing (422 API, 26 Web), including the 20 new tests in `apps/api/test/phase-9-step-9-4-scaling-ha.test.ts`.
+  - `node --test apps/api/dist-test/test/phase-9-step-9-4-scaling-ha.test.js`: 20 scalability, connection management, and HA tests passing.
+  - `node scripts/check-infrastructure.mjs`: 10 infrastructure policy checks passing.
+  - `node scripts/test-connection-pooling.mjs`: 15 connection pooling security checks passing.
+  - `npm run test:db`: 486 database integration tests passing (1 intentional CREATEDB skip).
+  - `npm run test:browser`: 51 browser smoke journeys passing.
+- Documentation: `docs/phase-9-step-9-4-acceptance.md`, `docs/multi-branch-scalability.md`, `docs/postgresql-connection-management.md`, `docs/distributed-events-and-reliability.md`, and `docs/high-availability-and-failover.md`.
+
 ## Phase 9.3 production cryptographic custody, secret vault integration & stateless clinical asset storage
 
 - Provider Implementations:

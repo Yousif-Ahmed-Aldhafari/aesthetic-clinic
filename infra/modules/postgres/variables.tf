@@ -43,3 +43,21 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "primary_zone" {
+  type        = string
+  description = "Primary availability zone for Cloud SQL instance"
+  default     = "me-central2-a"
+}
+
+variable "secondary_zone" {
+  type        = string
+  description = "Secondary availability zone for Cloud SQL HA standby instance"
+  default     = "me-central2-b"
+}
+
+variable "max_connections" {
+  type        = string
+  description = "PostgreSQL max_connections database flag"
+  default     = "200"
+}

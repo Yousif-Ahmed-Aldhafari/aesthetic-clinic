@@ -26,6 +26,11 @@ resource "google_sql_database_instance" "primary" {
     disk_size         = var.allocated_storage_gb
     disk_autoresize   = true
 
+    location_preference {
+      zone           = var.primary_zone
+      secondary_zone = var.environment == "production" ? var.secondary_zone : null
+    }
+
     ip_configuration {
       ipv4_enabled                                  = false
       private_network                               = var.network_id
@@ -44,6 +49,11 @@ resource "google_sql_database_instance" "primary" {
     database_flags {
       name  = "password_encryption"
       value = "scram-sha-256"
+    }
+
+    database_flags {
+      name  = "max_connections"
+      value = var.max_connections
     }
 
     database_flags {

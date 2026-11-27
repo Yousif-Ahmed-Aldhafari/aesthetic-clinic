@@ -85,11 +85,13 @@ For high-sensitivity medical assets (intimate clinical photographs, diagnostic r
 
 `GET /api/v1/clinical-orders/documents/:documentId/stream`
 
-**Security Enforcement Flow:**
-1. Requires valid Bearer JWT and matching active session record in PostgreSQL (`revokedAt IS NULL`).
-2. Validates user membership in the clinic owning the document.
-3. Checks clinical privilege matrix (`DOCTOR`, `NURSE`, or authorized clinical role).
-4. Emits defensive HTTP headers:
+**Multi-Tier Authorization Enforcement Flow:**
+1. **Active Clinician Session Validation:** Requires valid Bearer JWT and matching active session record in PostgreSQL (`revokedAt IS NULL`). Portal users and public clients are strictly rejected.
+2. **Clinical Privilege Verification:** Validates that caller possesses clinical privileges (`DOCTOR`, `NURSE`, or specialized practitioner) and belongs to the owning clinic tenant. Administrative and non-clinical roles without clinical privileges are rejected fail-closed.
+3. **Branch Context Verification:** Verifies caller's active branch assignment via `BranchMembership`.
+4. **Confidentiality & Break-Glass Gate:** Requires caller to be the treating clinician, original uploader, or hold an active, verified `EmergencyBreakGlassAccess` grant.
+5. **Tamper-Evident Pre-Streaming Audit:** Emits an immutable audit record `clinical.document.stream` with zero PHI before binary bytes are transferred.
+6. **Defensive Headers:** Emits defensive HTTP headers:
    ```http
    Cache-Control: no-store, no-cache, must-revalidate, private
    Pragma: no-cache
@@ -98,7 +100,7 @@ For high-sensitivity medical assets (intimate clinical photographs, diagnostic r
    Content-Security-Policy: default-src 'none'; sandbox
    Content-Disposition: inline; filename="report.pdf"
    ```
-5. Pipes the object stream from GCS directly to the client response, ensuring zero disk writing on the API container.
+7. **Zero-Disk Streaming:** Pipes the object stream from GCS directly to the client response, ensuring zero disk writing on the API container.
 
 ---
 
@@ -106,6 +108,9 @@ For high-sensitivity medical assets (intimate clinical photographs, diagnostic r
 
 | Bucket Purpose | Bucket Name Pattern | Retention Policy | CMEK Protection |
 | :--- | :--- | :--- | :--- |
-| **Clinical Documents & Media** | `lamssa-clinical-assets-<env>` | 10-Year WORM Compliance Lock (MoH standard) | Cloud KMS (`me-central2`) |
+| **Clinical Documents & Media** | `lamssa-clinical-assets-<env>` | 10-Year WORM Compliance Lock (gated by `enable_bucket_lock_compliance`) | Cloud KMS (`me-central2`) |
 | **Encrypted Database Backups** | `lamssa-db-backups-<env>` | 30-Day Automated Lifecycle Transition to Coldline | Cloud KMS (`me-central2`) |
 | **Immutable Audit Archive** | `lamssa-audit-archive-<env>` | 10-Year Retention Lock (NCA / MoH audit compliance) | Cloud KMS (`me-central2`) |
+
+> [!IMPORTANT]
+> **Bucket Lock Approval Gate:** In `infra/modules/object-storage/`, bucket lock retention is gated behind `enable_bucket_lock_compliance = false` by default. Because GCS Bucket Lock is irreversible once locked, compliance lock mode must only be enabled following formal legal and architectural approval for production environments.

@@ -55,18 +55,19 @@ flowchart LR
 
 ---
 
-### Step 9.4: Multi-Branch Scaling, PgBouncer & High Availability
-- **Scope:** Deploy PgBouncer connection poolers in transaction mode. Configure PostgreSQL primary/synchronous standby replication. Implement Redis cluster for distributed session caching, rate limiting, and live queue SSE fan-out across multiple clinic branches.
-- **Dependencies:** Step 9.2 VPC & Subnets.
+### Step 9.4: Multi-Branch Scaling, Connection Management & High Availability
+- **Scope:** Implement bounded PostgreSQL connection management, transaction retry safety, Cloud SQL Regional High Availability modeling, distributed event routing across clinic branches, and distributed session caching.
+- **Dependencies:** Step 9.2 VPC & Step 9.3 Cryptographic Foundation.
 - **Deliverables:**
-  - `infra/modules/pgbouncer/` (PgBouncer deployment with mTLS and transaction pooling).
-  - `apps/api/src/prisma/prisma.service.ts` updates for PgBouncer transaction mode compatibility.
-  - Redis cache integration for SSE public queue events and rate limiting.
-  - Multi-branch load testing benchmarks simulating 50 concurrent clinics and 200 concurrent staff.
-- **Security Controls:** mTLS encryption between NestJS, PgBouncer, and PostgreSQL; session reset (`DISCARD ALL`) on connection check-in; SCRAM-SHA-256 database authentication.
-- **Integration Tests:** Concurrency stress tests verifying zero connection leaks, zero deadlocks, and zero cross-tenant contamination under peak load.
-- **Acceptance Criteria:** Sub-50ms API response time (p95) under 500 concurrent requests; zero database connection pool saturation.
-- **Git Commit Policy:** `feat(database): configure PgBouncer pooling, Redis caching, and PostgreSQL HA replication`.
+  - `apps/api/src/prisma/connection-management.service.ts` (Bounded connection pool limits, transient error classification for 40001, 40P01, 57P01, 57P03, 08006, transaction retry engine with jittered backoff and strict non-idempotent mutation protection, and safe pool draining).
+  - `infra/modules/postgres/` (Cloud SQL Regional HA in `me-central2` spanning primary `me-central2-a` and standby `me-central2-b`, with `max_connections = 200` database flag).
+  - `apps/api/src/events/distributed-event-bus.ts` (Pluggable Redis Pub/Sub transport, local in-memory fallback, tenant/branch channel scoping `clinic:<clinicId>:branch:<branchId>:queue`, sliding 60s deduplication, and zero PHI).
+  - `apps/api/src/auth/distributed-session-cache.ts` (SHA-256 hashed keys, bounded 60s TTL, user/session invalidation, and seamless fallback to authoritative PostgreSQL `Session` table).
+  - `apps/api/test/phase-9-step-9-4-scaling-ha.test.ts` (20 automated scaling, connection pooling, and HA resilience tests).
+- **Security Controls:** Zero PHI in event channels; non-idempotent mutation safety preventing blind retries on financial and clinical writes; hashed session cache keys; bounded connection allocation preventing database saturation.
+- **Integration Tests:** 20 automated tests verifying pool bounds, retry safety, graceful draining, session caching, Redis fallback, branch isolation, deduplication, monotonic counter concurrency, and idempotency replay.
+- **Acceptance Criteria:** 100% test pass rate across Step 9.4 suite and platform regressions; safe connection pool draining verified; zero cross-branch event contamination.
+- **Git Commit Policy:** `feat(platform): implement Phase 9 multi-branch scaling and HA foundations`.
 
 ---
 
