@@ -1,9 +1,70 @@
 import { Injectable } from '@nestjs/common';
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { AlertNotificationChannel, OutboxMessageRecord } from '../observability.types.js';
 import type { DeliveryResult, NotificationAdapter } from './notification-adapter.interface.js';
 
 export type MockWebhookReceiver = (message: OutboxMessageRecord) => Promise<DeliveryResult>;
+
+export interface VerifyIncomingWebhookOptions {
+  payloadRaw: string | Buffer;
+  signatureHeader?: string;
+  timestampHeader?: string;
+  secrets: string | string[];
+  nowMs?: number;
+  toleranceSeconds?: number;
+}
+
+export interface VerifyIncomingWebhookResult {
+  valid: boolean;
+  reason?: 'MISSING_SIGNATURE' | 'MISSING_TIMESTAMP' | 'INVALID_TIMESTAMP' | 'TIMESTAMP_EXPIRED' | 'INVALID_SIGNATURE';
+}
+
+export function computeWebhookSignature(payloadRaw: string | Buffer, secret: string, timestampSec: number): string {
+  const payloadStr = typeof payloadRaw === 'string' ? payloadRaw : payloadRaw.toString('utf8');
+  const signed = `${timestampSec}.${payloadStr}`;
+  return createHmac('sha256', secret).update(signed, 'utf8').digest('hex');
+}
+
+export function verifyIncomingWebhook(options: VerifyIncomingWebhookOptions): VerifyIncomingWebhookResult {
+  if (!options.signatureHeader) {
+    return { valid: false, reason: 'MISSING_SIGNATURE' };
+  }
+  if (!options.timestampHeader) {
+    return { valid: false, reason: 'MISSING_TIMESTAMP' };
+  }
+
+  const timestampSec = Number(options.timestampHeader);
+  if (!Number.isFinite(timestampSec) || timestampSec <= 0) {
+    return { valid: false, reason: 'INVALID_TIMESTAMP' };
+  }
+
+  const nowSec = Math.floor((options.nowMs ?? Date.now()) / 1000);
+  const tolerance = options.toleranceSeconds ?? 300;
+  if (Math.abs(nowSec - timestampSec) > tolerance) {
+    return { valid: false, reason: 'TIMESTAMP_EXPIRED' };
+  }
+
+  const normalizedSig = options.signatureHeader.startsWith('sha256=')
+    ? options.signatureHeader.slice(7).trim().toLowerCase()
+    : options.signatureHeader.trim().toLowerCase();
+
+  if (!/^[0-9a-f]{64}$/.test(normalizedSig)) {
+    return { valid: false, reason: 'INVALID_SIGNATURE' };
+  }
+
+  const actualBuf = Buffer.from(normalizedSig, 'hex');
+  const secretList = Array.isArray(options.secrets) ? options.secrets : [options.secrets];
+
+  for (const sec of secretList) {
+    const expectedHex = computeWebhookSignature(options.payloadRaw, sec, timestampSec);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf)) {
+      return { valid: true };
+    }
+  }
+
+  return { valid: false, reason: 'INVALID_SIGNATURE' };
+}
 
 @Injectable()
 export class WebhookNotificationAdapter implements NotificationAdapter {
@@ -42,8 +103,9 @@ export class WebhookNotificationAdapter implements NotificationAdapter {
       };
     }
 
+    const timestampSec = Math.floor(Date.now() / 1000);
     const payloadJson = JSON.stringify(message.payload);
-    const signature = createHmac('sha256', this.defaultSigningSecret).update(payloadJson).digest('hex');
+    const signature = computeWebhookSignature(payloadJson, this.defaultSigningSecret, timestampSec);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -53,6 +115,7 @@ export class WebhookNotificationAdapter implements NotificationAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'X-Lamssa-Timestamp': String(timestampSec),
           'X-Lamssa-Signature': `sha256=${signature}`,
           'X-Lamssa-Delivery': message.id,
           'X-Lamssa-Event': 'operational.alert',

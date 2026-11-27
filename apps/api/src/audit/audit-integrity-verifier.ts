@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AuditRetentionRepository } from '../prisma/audit-retention.repository.js';
 import { OperationalAlertService } from '../observability/operational-alert.service.js';
-import type { SealedArchiveRecord } from './audit-archival.service.js';
+import { canonicalJson, type SealedArchiveRecord } from './audit-archival.service.js';
 
 export interface IntegrityVerificationResult {
   isValid: boolean;
@@ -17,7 +17,10 @@ export interface IntegrityVerificationResult {
 @Injectable()
 export class AuditIntegrityVerifier {
   private readonly logger = new Logger(AuditIntegrityVerifier.name);
-  private readonly signingSecret = process.env.AUDIT_SIGNING_SECRET || 'audit-archive-manifest-signing-secret';
+  private readonly custodySecret =
+    process.env.AUDIT_INDEPENDENT_CUSTODY_SECRET ||
+    process.env.AUDIT_SIGNING_SECRET ||
+    'audit-archive-manifest-signing-secret';
 
   constructor(
     private readonly repo: AuditRetentionRepository,
@@ -56,8 +59,15 @@ export class AuditIntegrityVerifier {
 
     const { checkpoint, events } = archive;
 
-    const manifestBody = `${checkpoint.clinicId ?? 'platform'}:${checkpoint.category}:${checkpoint.periodStart}:${checkpoint.periodEnd}:${checkpoint.recordCount}:${checkpoint.rootHash}:${checkpoint.previousCheckpointHash}`;
-    const expectedSignature = createHmac('sha256', this.signingSecret).update(manifestBody).digest('hex');
+    // Verify independent custody manifest signature
+    let manifestBody: string;
+    if (checkpoint.checkpointVersion === 2) {
+      manifestBody = `v2:${checkpoint.checkpointId}:${checkpoint.clinicId ?? 'platform'}:${checkpoint.category}:${checkpoint.periodStart}:${checkpoint.periodEnd}:${checkpoint.recordCount}:${checkpoint.rootHash}:${checkpoint.previousCheckpointHash}`;
+    } else {
+      manifestBody = `${checkpoint.clinicId ?? 'platform'}:${checkpoint.category}:${checkpoint.periodStart}:${checkpoint.periodEnd}:${checkpoint.recordCount}:${checkpoint.rootHash}:${checkpoint.previousCheckpointHash}`;
+    }
+
+    const expectedSignature = createHmac('sha256', this.custodySecret).update(manifestBody).digest('hex');
 
     if (expectedSignature !== checkpoint.manifestSignature) {
       issues.push(`Manifest signature mismatch: expected ${expectedSignature}, found ${checkpoint.manifestSignature}`);
@@ -68,9 +78,15 @@ export class AuditIntegrityVerifier {
     }
 
     let prevHash = checkpoint.previousCheckpointHash ?? '0'.repeat(64);
+    const seenEventIds = new Set<string>();
 
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
+
+      if (seenEventIds.has(e.id)) {
+        issues.push(`Duplicate event identifier detected: ${e.id}`);
+      }
+      seenEventIds.add(e.id);
 
       if (e.sequence !== i + 1) {
         issues.push(`Non-monotonic sequence gap at index ${i}: expected ${i + 1}, found ${e.sequence}`);
@@ -78,6 +94,23 @@ export class AuditIntegrityVerifier {
 
       if (e.previousHash !== prevHash) {
         issues.push(`Broken hash chain at sequence ${e.sequence}: previousHash ${e.previousHash} does not match expected ${prevHash}`);
+      }
+
+      // Recompute event hash with tenant binding and canonical representation
+      if (checkpoint.checkpointVersion === 2) {
+        const canonicalPayload = canonicalJson(e.payload);
+        const recomputedHash = createHash('sha256')
+          .update(prevHash)
+          .update(checkpoint.clinicId ?? 'platform')
+          .update(String(e.sequence))
+          .update(canonicalPayload)
+          .digest('hex');
+
+        if (recomputedHash !== e.eventHash) {
+          issues.push(
+            `Event payload tampering detected at sequence ${e.sequence}: expected hash ${recomputedHash}, recorded ${e.eventHash}`,
+          );
+        }
       }
 
       prevHash = e.eventHash;

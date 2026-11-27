@@ -249,39 +249,80 @@ export class ObservabilityRepository {
     const leaseExpiry = new Date(now.getTime() + leaseDurationMs);
 
     return this.prisma.$transaction(async (tx) => {
-      const candidates = await tx.alertOutboxMessage.findMany({
-        where: {
-          status: { in: ['PENDING', 'FAILED', 'PROCESSING'] },
-          nextAttemptAt: { lte: now },
-          OR: [
-            { leasedUntil: null },
-            { leasedUntil: { lt: now } },
-          ],
-        },
-        take: batchSize,
-        orderBy: { nextAttemptAt: 'asc' },
-      });
+      let candidateIds: string[];
 
-      if (candidates.length === 0) return [];
+      if (typeof (tx as any).$queryRaw === 'function') {
+        const eligible = await (tx as any).$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "AlertOutboxMessage"
+          WHERE status IN ('PENDING'::"AlertOutboxStatus", 'FAILED'::"AlertOutboxStatus", 'PROCESSING'::"AlertOutboxStatus")
+            AND "nextAttemptAt" <= ${now}
+            AND ("leasedUntil" IS NULL OR "leasedUntil" < ${now})
+          ORDER BY "nextAttemptAt" ASC
+          LIMIT ${batchSize}
+          FOR UPDATE SKIP LOCKED
+        `;
 
-      const candidateIds = candidates.map((c) => c.id);
+        if (eligible.length === 0) return [];
+        candidateIds = eligible.map((c: { id: string }) => c.id);
 
-      await tx.alertOutboxMessage.updateMany({
-        where: { id: { in: candidateIds } },
-        data: {
-          status: 'PROCESSING',
+        await tx.alertOutboxMessage.updateMany({
+          where: { id: { in: candidateIds } },
+          data: {
+            status: 'PROCESSING',
+            leasedUntil: leaseExpiry,
+            leasedBy: workerId,
+          },
+        });
+
+        const updated = await tx.alertOutboxMessage.findMany({
+          where: { id: { in: candidateIds } },
+          orderBy: { nextAttemptAt: 'asc' },
+        });
+
+        return updated.map((c) => this.mapOutbox(c));
+      } else {
+        const candidates = await tx.alertOutboxMessage.findMany({
+          where: {
+            status: { in: ['PENDING', 'FAILED', 'PROCESSING'] },
+            nextAttemptAt: { lte: now },
+            OR: [
+              { leasedUntil: null },
+              { leasedUntil: { lt: now } },
+            ],
+          },
+          take: batchSize,
+          orderBy: { nextAttemptAt: 'asc' },
+        });
+
+        if (candidates.length === 0) return [];
+        candidateIds = candidates.map((c) => c.id);
+
+        await tx.alertOutboxMessage.updateMany({
+          where: { id: { in: candidateIds } },
+          data: {
+            status: 'PROCESSING',
+            leasedUntil: leaseExpiry,
+            leasedBy: workerId,
+          },
+        });
+
+        return candidates.map((c) => ({
+          ...this.mapOutbox(c),
+          status: 'PROCESSING' as const,
           leasedUntil: leaseExpiry,
           leasedBy: workerId,
-        },
-      });
-
-      return candidates.map((c) => this.mapOutbox(c));
+        }));
+      }
     });
   }
 
-  async markOutboxDelivered(id: string): Promise<void> {
-    await this.prisma.alertOutboxMessage.update({
-      where: { id },
+  async markOutboxDelivered(id: string, workerId?: string): Promise<boolean> {
+    const where: Prisma.AlertOutboxMessageWhereInput = { id };
+    if (workerId) {
+      where.leasedBy = workerId;
+    }
+    const result = await this.prisma.alertOutboxMessage.updateMany({
+      where,
       data: {
         status: 'DELIVERED',
         deliveredAt: new Date(),
@@ -290,11 +331,22 @@ export class ObservabilityRepository {
         lastError: null,
       },
     });
+    return result.count > 0;
   }
 
-  async markOutboxFailed(id: string, attempts: number, nextAttemptAt: Date, lastError: string): Promise<void> {
-    await this.prisma.alertOutboxMessage.update({
-      where: { id },
+  async markOutboxFailed(
+    id: string,
+    attempts: number,
+    nextAttemptAt: Date,
+    lastError: string,
+    workerId?: string,
+  ): Promise<boolean> {
+    const where: Prisma.AlertOutboxMessageWhereInput = { id };
+    if (workerId) {
+      where.leasedBy = workerId;
+    }
+    const result = await this.prisma.alertOutboxMessage.updateMany({
+      where,
       data: {
         status: 'FAILED',
         attempts,
@@ -304,11 +356,16 @@ export class ObservabilityRepository {
         lastError,
       },
     });
+    return result.count > 0;
   }
 
-  async markOutboxDeadLetter(id: string, errorReason: string): Promise<void> {
-    await this.prisma.alertOutboxMessage.update({
-      where: { id },
+  async markOutboxDeadLetter(id: string, errorReason: string, workerId?: string): Promise<boolean> {
+    const where: Prisma.AlertOutboxMessageWhereInput = { id };
+    if (workerId) {
+      where.leasedBy = workerId;
+    }
+    const result = await this.prisma.alertOutboxMessage.updateMany({
+      where,
       data: {
         status: 'DEAD_LETTER',
         leasedUntil: null,
@@ -316,6 +373,7 @@ export class ObservabilityRepository {
         lastError: errorReason,
       },
     });
+    return result.count > 0;
   }
 
   async recoverDeadLetter(id: string): Promise<void> {

@@ -49,8 +49,8 @@ export class AlertOutboxDispatcher {
 
       if (!adapter) {
         this.logger.error(`No notification adapter registered for channel: ${msg.channel}`);
-        await this.repo.markOutboxDeadLetter(msg.id, `Unrecognized notification channel: ${msg.channel}`);
-        summary.deadLetterCount++;
+        const dl = await this.repo.markOutboxDeadLetter(msg.id, `Unrecognized notification channel: ${msg.channel}`, workerId);
+        if (dl) summary.deadLetterCount++;
         continue;
       }
 
@@ -58,30 +58,30 @@ export class AlertOutboxDispatcher {
         const result = await adapter.sendNotification(msg);
 
         if (result.success) {
-          await this.repo.markOutboxDelivered(msg.id);
-          summary.deliveredCount++;
+          const acknowledged = await this.repo.markOutboxDelivered(msg.id, workerId);
+          if (acknowledged) summary.deliveredCount++;
         } else {
           const nextAttempt = msg.attempts + 1;
           if (!result.retryable || nextAttempt >= msg.maxAttempts) {
-            await this.repo.markOutboxDeadLetter(msg.id, result.error ?? 'Delivery rejected as non-retryable');
-            summary.deadLetterCount++;
+            const dl = await this.repo.markOutboxDeadLetter(msg.id, result.error ?? 'Delivery rejected as non-retryable', workerId);
+            if (dl) summary.deadLetterCount++;
           } else {
             const backoffMs = Math.min(300000, 1000 * Math.pow(2, nextAttempt) + Math.floor(Math.random() * 500));
             const nextAttemptAt = new Date(Date.now() + backoffMs);
-            await this.repo.markOutboxFailed(msg.id, nextAttempt, nextAttemptAt, result.error ?? 'Unknown delivery failure');
-            summary.failedCount++;
+            const failed = await this.repo.markOutboxFailed(msg.id, nextAttempt, nextAttemptAt, result.error ?? 'Unknown delivery failure', workerId);
+            if (failed) summary.failedCount++;
           }
         }
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         const nextAttempt = msg.attempts + 1;
         if (nextAttempt >= msg.maxAttempts) {
-          await this.repo.markOutboxDeadLetter(msg.id, `Unhandled exception: ${errorMsg}`);
-          summary.deadLetterCount++;
+          const dl = await this.repo.markOutboxDeadLetter(msg.id, `Unhandled exception: ${errorMsg}`, workerId);
+          if (dl) summary.deadLetterCount++;
         } else {
           const backoffMs = Math.min(300000, 1000 * Math.pow(2, nextAttempt) + Math.floor(Math.random() * 500));
-          await this.repo.markOutboxFailed(msg.id, nextAttempt, new Date(Date.now() + backoffMs), errorMsg);
-          summary.failedCount++;
+          const failed = await this.repo.markOutboxFailed(msg.id, nextAttempt, new Date(Date.now() + backoffMs), errorMsg, workerId);
+          if (failed) summary.failedCount++;
         }
       }
     }

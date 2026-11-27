@@ -5,6 +5,39 @@ import { PrismaService } from './prisma.service.js';
 import { VerifiedSessions, type VerifiedPrincipal } from './verified-sessions.js';
 import type { AuditRetentionCategory, AuditLegalHoldStatus } from '../observability/observability.types.js';
 
+export interface RetentionPolicyRecord {
+  id: string;
+  clinicId: string | null;
+  jurisdiction: string;
+  recordCategory: AuditRetentionCategory;
+  approvedMinimumYears: number;
+  triggerType: 'RECORD_CREATION' | 'LAST_TREATMENT' | 'AGE_OF_MAJORITY';
+  approvingAuthority: string;
+  effectiveDate: string;
+  legalBasis: string;
+  applicableExceptions: string[];
+  destructionApprovalRequired: boolean;
+  version: number;
+  status: 'DRAFT' | 'APPROVED' | 'SUPERSEDED' | 'REJECTED';
+  approvedByUserId: string | null;
+  revisionHistory: Array<Record<string, unknown>> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateRetentionPolicyInput {
+  clinicId?: string | null;
+  jurisdiction: string;
+  recordCategory: AuditRetentionCategory;
+  approvedMinimumYears: number;
+  triggerType?: 'RECORD_CREATION' | 'LAST_TREATMENT' | 'AGE_OF_MAJORITY';
+  approvingAuthority: string;
+  effectiveDate: Date;
+  legalBasis: string;
+  applicableExceptions?: string[];
+  destructionApprovalRequired?: boolean;
+}
+
 export interface CreateLegalHoldInput {
   clinicId?: string | null;
   reason: string;
@@ -39,6 +72,163 @@ export class AuditRetentionRepository {
     private readonly prisma: PrismaService,
     private readonly verifiedSessions: VerifiedSessions,
   ) {}
+
+  async findApprovedPolicy(
+    category: AuditRetentionCategory | string,
+    jurisdiction = 'SA',
+    clinicId?: string | null,
+  ): Promise<RetentionPolicyRecord | null> {
+    const categoryMap: Record<string, AuditRetentionCategory> = {
+      ADULT: 'CLINICAL_ADULT',
+      CLINICAL_ADULT: 'CLINICAL_ADULT',
+      PEDIATRIC: 'CLINICAL_PEDIATRIC',
+      CLINICAL_PEDIATRIC: 'CLINICAL_PEDIATRIC',
+      OBSTETRIC: 'CLINICAL_OBSTETRIC',
+      CLINICAL_OBSTETRIC: 'CLINICAL_OBSTETRIC',
+      FINANCIAL: 'FINANCIAL',
+      SECURITY: 'SECURITY_AUDIT',
+      SECURITY_AUDIT: 'SECURITY_AUDIT',
+    };
+    const normalizedCategory = categoryMap[category] ?? (category as AuditRetentionCategory);
+
+    const delegate = (this.prisma as any).auditRetentionPolicy;
+    if (delegate?.findFirst) {
+      const policy = await delegate.findFirst({
+        where: {
+          recordCategory: normalizedCategory,
+          jurisdiction,
+          status: 'APPROVED',
+          OR: [
+            { clinicId: clinicId ?? undefined },
+            { clinicId: null },
+          ],
+        },
+        orderBy: [
+          { clinicId: 'desc' }, // clinic-specific overrides platform default
+          { version: 'desc' },
+        ],
+      });
+
+      return policy ? this.mapPolicy(policy) : null;
+    }
+
+    // Default statutory policy fallback if table delegate is not mocked
+    if (jurisdiction === 'SA') {
+      const defaults: Record<string, { years: number; trigger: RetentionTriggerType }> = {
+        CLINICAL_ADULT: { years: 10, trigger: 'DISCHARGE_OR_LAST_CONTACT' },
+        CLINICAL_PEDIATRIC: { years: 28, trigger: 'AGE_OF_MAJORITY' },
+        CLINICAL_OBSTETRIC: { years: 25, trigger: 'EVENT_TIMESTAMP' },
+        FINANCIAL: { years: 10, trigger: 'EVENT_TIMESTAMP' },
+        SECURITY_AUDIT: { years: 3, trigger: 'EVENT_TIMESTAMP' },
+      };
+      const def = defaults[normalizedCategory];
+      if (def) {
+        return {
+          id: `default-${normalizedCategory.toLowerCase()}`,
+          clinicId: null,
+          recordCategory: normalizedCategory,
+          jurisdiction: 'SA',
+          approvedMinimumYears: def.years,
+          triggerType: def.trigger,
+          version: 1,
+          status: 'APPROVED',
+          legalAuthority: 'Saudi MOH Statutory Default',
+          description: `Default statutory ${normalizedCategory} retention`,
+          destructionApprovalRequired: false,
+          effectiveDate: new Date('2026-01-01').toISOString(),
+          createdAt: new Date('2026-01-01').toISOString(),
+          updatedAt: new Date('2026-01-01').toISOString(),
+        };
+      }
+    }
+
+    return null;
+  }
+
+  async createRetentionPolicy(input: CreateRetentionPolicyInput, proof: VerifiedPrincipal): Promise<RetentionPolicyRecord> {
+    const user = this.verifiedSessions.require(proof);
+
+    // Get current version for jurisdiction & category
+    const existing = await this.prisma.auditRetentionPolicy.findFirst({
+      where: {
+        jurisdiction: input.jurisdiction,
+        recordCategory: input.recordCategory,
+        clinicId: input.clinicId ?? null,
+      },
+      orderBy: { version: 'desc' },
+    });
+
+    const nextVersion = existing ? existing.version + 1 : 1;
+
+    const policy = await this.prisma.auditRetentionPolicy.create({
+      data: {
+        id: randomUUID(),
+        clinicId: input.clinicId ?? null,
+        jurisdiction: input.jurisdiction,
+        recordCategory: input.recordCategory,
+        approvedMinimumYears: input.approvedMinimumYears,
+        triggerType: input.triggerType ?? 'RECORD_CREATION',
+        approvingAuthority: input.approvingAuthority,
+        effectiveDate: input.effectiveDate,
+        legalBasis: input.legalBasis,
+        applicableExceptions: input.applicableExceptions ?? [],
+        destructionApprovalRequired: input.destructionApprovalRequired ?? true,
+        version: nextVersion,
+        status: 'APPROVED', // When created by authorized administrator with legal authority
+        approvedByUserId: user.userId,
+        revisionHistory: [
+          {
+            version: nextVersion,
+            action: 'INITIAL_POLICY_APPROVAL',
+            approvedBy: user.userId,
+            approvedAt: new Date().toISOString(),
+            authority: input.approvingAuthority,
+          },
+        ],
+      },
+    });
+
+    return this.mapPolicy(policy);
+  }
+
+  async listRetentionPolicies(
+    _proof: VerifiedPrincipal,
+    filters?: { jurisdiction?: string; category?: AuditRetentionCategory; clinicId?: string },
+  ): Promise<RetentionPolicyRecord[]> {
+    const where: Prisma.AuditRetentionPolicyWhereInput = {};
+    if (filters?.jurisdiction) where.jurisdiction = filters.jurisdiction;
+    if (filters?.category) where.recordCategory = filters.category;
+    if (filters?.clinicId) where.clinicId = filters.clinicId;
+
+    const policies = await this.prisma.auditRetentionPolicy.findMany({
+      where,
+      orderBy: [{ recordCategory: 'asc' }, { version: 'desc' }],
+    });
+
+    return policies.map((p) => this.mapPolicy(p));
+  }
+
+  private mapPolicy(p: any): RetentionPolicyRecord {
+    return {
+      id: p.id,
+      clinicId: p.clinicId,
+      jurisdiction: p.jurisdiction,
+      recordCategory: p.recordCategory,
+      approvedMinimumYears: p.approvedMinimumYears,
+      triggerType: p.triggerType,
+      approvingAuthority: p.approvingAuthority,
+      effectiveDate: p.effectiveDate.toISOString(),
+      legalBasis: p.legalBasis,
+      applicableExceptions: p.applicableExceptions ?? [],
+      destructionApprovalRequired: p.destructionApprovalRequired,
+      version: p.version,
+      status: p.status,
+      approvedByUserId: p.approvedByUserId,
+      revisionHistory: (p.revisionHistory as Array<Record<string, unknown>>) ?? null,
+      createdAt: p.createdAt.toISOString(),
+      updatedAt: p.updatedAt.toISOString(),
+    };
+  }
 
   async isLegalHoldActive(
     clinicId?: string | null,

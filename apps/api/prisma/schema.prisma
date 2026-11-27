@@ -253,6 +253,7 @@ model Clinic {
   operationalIncidents OperationalIncident[]
   auditArchiveCheckpoints AuditArchiveCheckpoint[]
   auditLegalHolds AuditLegalHold[]
+  auditRetentionPolicies AuditRetentionPolicy[]
 
   @@index([status, createdAt])
 }
@@ -6667,4 +6668,42 @@ model AuditLegalHold {
 
   @@index([clinicId, status])
   @@index([referenceNumber])
+}
+
+enum RetentionPolicyStatus {
+  DRAFT
+  APPROVED
+  SUPERSEDED
+  REJECTED
+}
+
+enum RetentionTriggerType {
+  RECORD_CREATION
+  LAST_TREATMENT
+  AGE_OF_MAJORITY
+}
+
+model AuditRetentionPolicy {
+  id                          String                 @id @default(uuid()) @db.Uuid
+  clinicId                    String?                @db.Uuid
+  jurisdiction                String                 @db.VarChar(16)
+  recordCategory              AuditRetentionCategory
+  approvedMinimumYears        Int
+  triggerType                 RetentionTriggerType   @default(RECORD_CREATION)
+  approvingAuthority          String                 @db.VarChar(255)
+  effectiveDate               DateTime               @db.Timestamptz(3)
+  legalBasis                  String                 @db.Text
+  applicableExceptions        String[]               @default([])
+  destructionApprovalRequired Boolean                @default(true)
+  version                     Int                    @default(1)
+  status                      RetentionPolicyStatus  @default(DRAFT)
+  approvedByUserId            String?                @db.Uuid
+  revisionHistory             Json?
+  createdAt                   DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime               @updatedAt @db.Timestamptz(3)
+
+  clinic                      Clinic?                @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([jurisdiction, recordCategory, version, clinicId])
+  @@index([clinicId, jurisdiction, recordCategory, status])
 }

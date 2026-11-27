@@ -7,8 +7,25 @@ import { AuditRetentionRepository } from '../prisma/audit-retention.repository.j
 import type { AuditRetentionCategory } from '../observability/observability.types.js';
 import { AuditRetentionService } from './audit-retention.service.js';
 
+export function canonicalJson(obj: unknown): string {
+  if (obj === null || typeof obj !== 'object') {
+    return JSON.stringify(obj);
+  }
+  if (Array.isArray(obj)) {
+    return '[' + obj.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',') + ']';
+  }
+  const rec = obj as Record<string, unknown>;
+  const keys = Object.keys(rec)
+    .filter((k) => rec[k] !== undefined)
+    .sort();
+  const pairs = keys.map((k) => JSON.stringify(k) + ':' + canonicalJson(rec[k]));
+  return '{' + pairs.join(',') + '}';
+}
+
 export interface CheckpointManifest {
   checkpointId: string;
+  checkpointVersion: number;
+  custodyKeyId: string;
   clinicId: string | null;
   category: AuditRetentionCategory;
   periodStart: string;
@@ -39,7 +56,11 @@ export interface SealedArchiveRecord {
 @Injectable()
 export class AuditArchivalService {
   private readonly logger = new Logger(AuditArchivalService.name);
-  private readonly signingSecret = process.env.AUDIT_SIGNING_SECRET || 'audit-archive-manifest-signing-secret';
+  private readonly custodyKeyId = 'custody-v1';
+  private readonly custodySecret =
+    process.env.AUDIT_INDEPENDENT_CUSTODY_SECRET ||
+    process.env.AUDIT_SIGNING_SECRET ||
+    'audit-archive-manifest-signing-secret';
 
   constructor(
     private readonly repo: AuditRetentionRepository,
@@ -71,7 +92,7 @@ export class AuditArchivalService {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       const prev = runningHash;
-      const payloadStr = JSON.stringify({
+      const payloadObj = {
         id: e.id,
         clinicId: e.clinicId,
         action: e.action,
@@ -80,10 +101,13 @@ export class AuditArchivalService {
         actorId: e.actorId,
         createdAt: e.createdAt.toISOString(),
         metadata: e.metadata,
-      });
+      };
+      const payloadStr = canonicalJson(payloadObj);
 
       runningHash = createHash('sha256')
         .update(prev)
+        .update(e.clinicId ?? 'platform')
+        .update(String(i + 1))
         .update(payloadStr)
         .digest('hex');
 
@@ -94,7 +118,7 @@ export class AuditArchivalService {
         previousHash: prev,
         eventHash: runningHash,
         createdAt: e.createdAt.toISOString(),
-        payload: e.metadata,
+        payload: payloadObj,
       });
     }
 
@@ -102,15 +126,17 @@ export class AuditArchivalService {
     const retentionUntil = this.retentionService.calculateRetentionExpiry(category, periodEnd);
     const isLegalHold = await this.retentionService.isLegalHoldActive(clinicId, category);
 
-    const manifestBody = `${clinicId ?? 'platform'}:${category}:${periodStart.toISOString()}:${periodEnd.toISOString()}:${events.length}:${rootHash}:${previousCheckpointHash}`;
-    const manifestSignature = createHmac('sha256', this.signingSecret).update(manifestBody).digest('hex');
+    const checkpointId = randomUUID();
+    const manifestBody = `v2:${checkpointId}:${clinicId ?? 'platform'}:${category}:${periodStart.toISOString()}:${periodEnd.toISOString()}:${events.length}:${rootHash}:${previousCheckpointHash}`;
+    const manifestSignature = createHmac('sha256', this.custodySecret).update(manifestBody).digest('hex');
 
     const storageLocation = `var/audit-worm/${clinicId ?? 'platform'}/${category}/${periodStart.getTime()}-${periodEnd.getTime()}.json`;
     const fullPath = resolve(process.cwd(), storageLocation);
 
-    const checkpointId = randomUUID();
     const manifest: CheckpointManifest = {
       checkpointId,
+      checkpointVersion: 2,
+      custodyKeyId: this.custodyKeyId,
       clinicId: clinicId ?? null,
       category,
       periodStart: periodStart.toISOString(),
