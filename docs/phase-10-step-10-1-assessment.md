@@ -14,7 +14,7 @@ Step 10.1 establishes the foundational regulatory, clinical, legal, and operatio
 
 This assessment was conducted using five non-negotiable auditing principles:
 1. **Empirical Product Inspection:** Features and capabilities were audited directly from repository source code, Prisma schemas, and NestJS controllers, rather than marketing or aspirational roadmap documents.
-2. **Module-by-Module SaMD Classification:** Rejected monolithic platform classification assumptions; evaluated all 20 distinct functional domains independently under official SFDA MDS-G019 and IMDRF N12 guidance.
+2. **Module-by-Module SaMD Classification:** Rejected monolithic platform classification assumptions; evaluated all 20 distinct functional domains independently under official SFDA MDS-G023 / MDS-G027 and IMDRF N12 guidance.
 3. **Strict Demarcation of Legal Roles:** Explicitly separated the statutory obligations of a Software Vendor (Lamssa) from those of a Healthcare Facility Operator (Clinic Customer).
 4. **Data Sovereignty & Privacy Mandates:** Validated compliance with the Saudi Personal Data Protection Law (PDPL), enforcing zero cross-border data egress and in-country sovereign cloud hosting in `me-central2` (Dammam).
 5. **Reconciliation of Production Blockers:** Resolved historical discrepancies between summary claims and itemized tables, producing a complete, auditable 20-item Launch Blocker Register.

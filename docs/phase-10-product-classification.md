@@ -1,10 +1,10 @@
 # Lamssa Phase 10: Product Classification & Software as a Medical Device (SaMD) Assessment
 
-**Document Version:** 1.0.0  
-**Phase:** Phase 10 — Regulatory Applicability, Quality Systems & Production Clinical Launch Readiness  
-**Step:** 10.1 — Regulatory & Quality System Assessment  
-**Author:** Senior Medical Software Quality Lead & Clinical Informatics Architect  
-**Regulatory Standards:** SFDA MDS-G019, IMDRF/SaMD WG/N10 & N12, EU MDR 2017/745 Rule 11, IEC 62304:2006+AMD1:2015  
+**Document Version:** 1.0.0
+**Phase:** Phase 10 — Regulatory Applicability, Quality Systems & Production Clinical Launch Readiness
+**Step:** 10.1 — Regulatory & Quality System Assessment
+**Author:** Senior Medical Software Quality Lead & Clinical Informatics Architect
+**Regulatory Standards:** SFDA MDS-G023 (SaMD), SFDA MDS-G027 (Digital Health Products), SFDA MDS-G008 (Classification), IMDRF/SaMD WG/N10 & N12, EU MDR 2017/745 Rule 11, IEC 62304:2006+AMD1:2015
 
 ---
 
@@ -12,7 +12,10 @@
 
 A common and hazardous error in healthcare software architecture is assuming that an entire enterprise healthcare platform shares a single monolithic regulatory classification (e.g., claiming "the whole platform is SFDA Class II" or "the platform is purely administrative and exempt").
 
-Under **SFDA MDS-G019**, **IMDRF N12**, and **EU MDR 2017/745 Rule 11**:
+> [!WARNING] Regulatory Source Correction (Step 10.2)
+> Step 10.1 previously referenced SFDA MDS-G023 / MDS-G027. In authoritative SFDA regulations, MDS-G019 is the 'Policy for Engagement with Patients'. The governing SFDA software instruments are MDS-G023 (Software as a Medical Device) and MDS-G027 (Digital Health Products, August 2025). Classifications herein reflect these authoritative instruments.
+
+Under **SFDA MDS-G023**, **SFDA MDS-G027**, **IMDRF N12**, and **EU MDR 2017/745 Rule 11**:
 1. Software functionality must be evaluated **module by module, feature by feature**, based upon its **Intended Purpose (الغرض المقصود)**.
 2. Software that purely stores, indexes, archives, or formats clinical data without automated interpretation is **Non-Medical Device (EHR / Administrative)**.
 3. Software that calculates, interpolates, scores, or flags clinical data to **assist, guide, or alert a clinician** constitutes **Clinical Decision Support (CDS)**.
@@ -52,13 +55,13 @@ The following table provides the comprehensive functional inventory of all featu
 ## 3. In-Depth SaMD Rationale for Regulated Clinical Decision Support Modules
 
 ### 3.1 Module: Pediatric Growth Analytics & Weight-Based Dosing (`pediatrics`)
-- **Governing Rule:** SFDA MDS-G019 / EU MDR Rule 11(a) — Software intended to provide information which is used to take decisions with diagnosis or therapeutic purposes.
+- **Governing Rule:** SFDA MDS-G023 / MDS-G027 / EU MDR Rule 11(a) — Software intended to provide information which is used to take decisions with diagnosis or therapeutic purposes.
 - **Analysis:** Pediatric growth assessment interpolates raw patient measurements (age, weight, height) against WHO 2006 Multicentre Growth Reference Study LMS curves ($L, M, S$ parameters) to yield exact standard deviation scores (z-scores). A child falling below $-2.0$ SD is clinically classified as stunted, underweight, or wasted. If software calculation is flawed, a pediatrician could fail to diagnose endocrine pathology, malabsorption, or chronic malnutrition.
 - **Provisional Classification:** **Class IIa SaMD**.
 - **IEC 62304 Safety Class:** **Class B** (Software failure could lead to non-serious injury or delayed diagnosis).
 
 ### 3.2 Module: Obstetric Gestational Age & Preeclampsia Screening (`obgyn`)
-- **Governing Rule:** SFDA MDS-G019 / IMDRF N12 Category II.i — Informs clinical management for serious healthcare situations (Maternal-fetal medicine).
+- **Governing Rule:** SFDA MDS-G023 / MDS-G027 / IMDRF N12 Category II.i — Informs clinical management for serious healthcare situations (Maternal-fetal medicine).
 - **Analysis:**
   1. *Dating Reconciliation:* Gestational age determines the timing of antenatal screening (aneuploidy, anatomy scan) and clinical management of post-term pregnancy or preterm labor. An algorithmic error of $\ge 7$ days in early pregnancy can alter decisions regarding labor induction or viability.
   2. *Preeclampsia Screening:* Preeclampsia is a leading cause of maternal and perinatal mortality. The advisory screening alert aggregates blood pressure thresholds ($\ge 140$ systolic or $\ge 90$ diastolic) and risk factors to recommend maternal-fetal specialist referral.
@@ -71,13 +74,13 @@ The following table provides the comprehensive functional inventory of all featu
 - **IEC 62304 Safety Class:** **Class B**.
 
 ### 3.3 Module: Ophthalmology IOP Screening & ENT Audiometry (`ophthalmology-ent`)
-- **Governing Rule:** SFDA MDS-G019 Rule 11(b) — Informing diagnostic decisions for non-critical/serious sensory impairment.
+- **Governing Rule:** SFDA MDS-G023 / MDS-G027 Rule 11(b) — Informing diagnostic decisions for non-critical/serious sensory impairment.
 - **Analysis:** Intraocular pressure screening flags readings $> 21$ mmHg or inter-eye asymmetry $> 3$ mmHg as a primary risk indicator for glaucoma (a major cause of irreversible blindness). Pure tone average audiometry maps hearing thresholds to WHO impairment grades. Both modules inform clinical referral and diagnostic workup.
 - **Provisional Classification:** **Class I / IIa SaMD** (Class I if strictly framed as an advisory calculator with source data transparently shown; Class IIa if interpreted as automated diagnostic stratification).
 - **IEC 62304 Safety Class:** **Class B**.
 
 ### 3.4 Module: Orthopedics Range of Motion & Physiotherapy Scoring (`orthopedics-physiotherapy`)
-- **Governing Rule:** SFDA MDS-G019 / IMDRF N12 Category I.i — Informs clinical management of non-serious conditions (musculoskeletal rehabilitation).
+- **Governing Rule:** SFDA MDS-G023 / MDS-G027 / IMDRF N12 Category I.i — Informs clinical management of non-serious conditions (musculoskeletal rehabilitation).
 - **Analysis:** Joint ROM deficit calculations compare measured goniometric degrees to published AAOS normative values. ODI 2.0, QuickDASH, and Lysholm Knee scores quantify functional impairment for spine and limb pathology. These inform rehabilitation therapy intensity and return-to-work clearance.
 - **Provisional Classification:** **Class I SaMD**.
 - **IEC 62304 Safety Class:** **Class B**.
