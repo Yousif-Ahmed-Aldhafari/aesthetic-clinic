@@ -69,6 +69,9 @@ export const permissions = [
   'clinical.incidents.read', 'clinical.incidents.report', 'clinical.incidents.investigate',
   'clinical.break-glass.request', 'clinical.break-glass.audit',
   'interoperability.read', 'interoperability.manage',
+  'observability.alerts.read', 'observability.alerts.manage',
+  'observability.incidents.manage',
+  'audit.export', 'audit.retention.manage',
 ] as const;
 export type Permission = typeof permissions[number];
 const operations: Permission[] = [
@@ -109,6 +112,7 @@ const administration: Permission[] = [
   'clinic.settings.read', 'clinic.settings.update', 'clinic.branding.read', 'clinic.branding.update',
   'staff.read', 'staff.manage', 'branches.read', 'branches.manage', ...operations, 'appointments.complete', 'queue.complete',
   'audit.read', 'privacy.requests.read', 'privacy.requests.manage',
+  'observability.alerts.read', 'observability.alerts.manage', 'observability.incidents.manage', 'audit.export',
   ...inventoryManagement,
   ...packageManagement,
   ...commissionManagement,
@@ -124,7 +128,7 @@ const administration: Permission[] = [
   'interoperability.read', 'interoperability.manage',
 ];
 export const rolePermissions: Readonly<Record<ClinicRole, readonly Permission[]>> = {
-  CLINIC_OWNER: [...administration, 'invoices.read', 'invoices.create', 'invoices.issue', 'payments.record', 'payments.reverse', 'invoices.manage', 'reports.read', 'privacy.export'],
+  CLINIC_OWNER: [...administration, 'invoices.read', 'invoices.create', 'invoices.issue', 'payments.record', 'payments.reverse', 'invoices.manage', 'reports.read', 'privacy.export', 'audit.retention.manage'],
   CLINIC_ADMIN: administration,
   DOCTOR: ['clinic.branding.read', 'branches.read', 'patients.read', 'patients.update', 'appointments.read', 'appointments.update', 'appointments.complete', 'queue.read', 'queue.manage', 'queue.complete',
     'clinical.encounters.read', 'clinical.encounters.create', 'clinical.encounters.update', 'clinical.encounters.sign',

@@ -1,5 +1,29 @@
 # Development setup
 
+## Phase 9.5 durable observability, clinical audit retention, alert routing & incident response
+
+- Migration: `apps/api/prisma/migrations/20261127000100_durable_observability_and_audit_retention/migration.sql` creates 5 models under `FORCE ROW LEVEL SECURITY`: `OperationalAlert`, `AlertOutboxMessage`, `OperationalIncident`, `AuditArchiveCheckpoint`, and `AuditLegalHold`. Total migrations: 46.
+- Architecture Layering: Repositories `apps/api/src/prisma/observability.repository.ts` and `apps/api/src/prisma/audit-retention.repository.ts` isolate all Prisma calls from business domain services in compliance with `scripts/check-database-boundaries.mjs`.
+- Core Services:
+  - `apps/api/src/observability/operational-alert.service.ts`: Multi-instance alert deduplication and lifecycle management.
+  - `apps/api/src/observability/alert-outbox-dispatcher.ts`: Transactional outbox with distributed leasing (`SKIP LOCKED`), exponential backoff, and dead-letter queue.
+  - `apps/api/src/observability/notification/`: Notification adapters (`WebhookNotificationAdapter` with HMAC-SHA256, `PagerDutyNotificationAdapter`, `OpsGenieNotificationAdapter`).
+  - `apps/api/src/observability/telemetry.service.ts`: W3C trace context, SQL literal stripping, low-cardinality Prometheus metrics.
+  - `apps/api/src/observability/incident-response.service.ts`: Operational incident lifecycle (`INC-OPS-YYYYMMDD-XXX`) segregated from clinical adverse events.
+  - `apps/api/src/audit/audit-retention.service.ts`: Statutory retention rules (Adult 10y, Pediatric 28y, Obstetric 25y, Financial 10y, Security 3y) and active legal hold enforcement.
+  - `apps/api/src/audit/audit-archival.service.ts`: WORM archive sealing, rolling SHA-256 hash chains, HMAC-SHA256 manifest signature.
+  - `apps/api/src/audit/audit-integrity-verifier.ts`: Continuous verification worker dispatching `P1_CRITICAL` alerts on tamper detection.
+- Infrastructure: `deploy/kubernetes/12-otel-collector.yaml` and monitoring Service Account in `deploy/kubernetes/01-service-accounts.yaml`.
+- Verification Commands:
+  - `npm test`: 454 unit tests passing (428 API, 26 Web).
+  - `npx tsx --test apps/api/test/phase-9-step-9-5-observability-retention.test.ts`: 28 multi-instance test scenarios passing.
+  - `npm run test:infra`: 10 infrastructure policy checks + 15 connection pooling security checks passing.
+  - `npm run check:deployment`: Deployment security invariants passing.
+  - `npm run check:boundaries`: Zero boundary violations.
+  - `npm run test:db`: 486 database integration tests passing (1 intentional CREATEDB skip).
+  - `npm run test:browser`: Browser smoke tests passing across all specialties.
+- Documentation: `docs/phase-9-step-9-5-acceptance.md`, `docs/durable-alerting-and-escalation.md`, `docs/centralized-logging-and-tracing.md`, `docs/clinical-audit-retention-and-worm.md`, and `docs/operational-incident-response.md`.
+
 ## Phase 9.4 multi-branch scalability, connection management, distributed reliability & high availability
 
 - Platform Components:

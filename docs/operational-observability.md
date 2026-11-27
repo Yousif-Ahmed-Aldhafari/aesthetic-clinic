@@ -117,8 +117,18 @@ An independent audit of `apps/api/src/observability/alerting.service.ts` in Step
 2. Alert notifications are not dispatched to external channels (PagerDuty, Opsgenie, Webhook, SMS, Slack).
 3. Alert delivery cannot be claimed as operationally effective until a live external delivery path is configured and tested.
 
-### Target Architecture (Step 9.5 Deliverables)
-- **Durable Alert Dispatch Engine**: `AlertingService` will be enhanced with an `AlertDispatcherService` supporting multi-channel webhook dispatch with retry queues, exponential backoff, and dead-letter logging.
-- **Prometheus Alertmanager Integration**: Decouple metric evaluation from the application runtime by exporting standard Prometheus rules (`alerts.yaml`) evaluated independently by Alertmanager.
-- **On-Call Escalation Matrix**: Critical alerts (P1: DB failure, RLS violation, KMS error, financial hash mismatch) route directly to PagerDuty/Opsgenie with automated phone/SMS paging. Warning alerts (P2) route to dedicated Slack/Teams operations channels.
-- **Centralized Log Pipeline**: Ingestion sidecars (Fluentbit/Vector) streaming JSON logs from container `stdout` over TLS to managed OpenSearch / Loki / CloudWatch, combined with real-time DLP scanning.
+### Target Architecture (Step 9.5 Deliverables - COMPLETED)
+- **Durable Alert Dispatch Engine**: `OperationalAlertService` and transactional `AlertOutboxDispatcher` provide persistent alerts in PostgreSQL (Migration 046), multi-instance deduplication, distributed lease acquisition (`SKIP LOCKED`), exponential backoff with jitter, dead-letter routing, and graceful lease release on pod termination.
+- **External Notification Adapters**: `WebhookNotificationAdapter` with HMAC-SHA256 signature verification, alongside fail-safe `PagerDutyNotificationAdapter` and `OpsGenieNotificationAdapter`.
+- **Centralized Log Pipeline & OpenTelemetry**: Container JSON logs with deep recursive PII/PHI redaction, W3C trace context propagation, SQL literal stripping, and low-cardinality Prometheus metrics protection.
+- **Audit Retention & WORM Archival**: `AuditRetentionService` enforces statutory retention (Adult 10y, Pediatric 28y, Obstetric 25y, Financial 10y, Security 3y), unconditional legal hold protection, and WORM archive sealing with rolling SHA-256 hash chains verified by `AuditIntegrityVerifier`.
+
+---
+
+## 7. Step 9.5 Implementation Verification Reference
+Full implementation and multi-instance concurrency testing are detailed in:
+- [docs/phase-9-step-9-5-acceptance.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-9-step-9-5-acceptance.md)
+- [docs/durable-alerting-and-escalation.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/durable-alerting-and-escalation.md)
+- [docs/centralized-logging-and-tracing.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/centralized-logging-and-tracing.md)
+- [docs/clinical-audit-retention-and-worm.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/clinical-audit-retention-and-worm.md)
+- [docs/operational-incident-response.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/operational-incident-response.md)

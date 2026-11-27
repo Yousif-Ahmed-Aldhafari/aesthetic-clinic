@@ -105,3 +105,16 @@ Network policies enforce zero-trust network microsegmentation:
   - Scale-down stabilization: 300 seconds to prevent thrashing.
 - **Pod Disruption Budget (PDB)**:
   - `maxUnavailable: 1` (`deploy/kubernetes/10-pdb.yaml`) guarantees that during node upgrades, draining, or involuntary disruptions, exactly 1 pod can be evicted at a time, avoiding node-drain deadlocks on 2-replica deployments while preserving high availability.
+
+---
+
+## 7. OpenTelemetry Collector & Monitoring Workload (`12-otel-collector.yaml`)
+
+Added in Step 9.5:
+- **Service Account**: `lamssa-monitoring-sa` in `deploy/kubernetes/01-service-accounts.yaml`.
+- **Collector Workload**: Deployed as a managed Kubernetes deployment and service (`deploy/kubernetes/12-otel-collector.yaml`) running an unprivileged OpenTelemetry Collector container.
+- **Port Bindings**:
+  - `4317`: OTLP gRPC receiver.
+  - `4318`: OTLP HTTP receiver.
+  - `8888`: Collector internal metrics.
+- **Security Profile**: Complies with the Restricted Pod Security Standard (`readOnlyRootFilesystem: true`, non-root execution UID 10001, capabilities dropped). Scrapes Prometheus metrics over mTLS and forwards scrubbed traces/metrics to regional cloud monitoring endpoints.

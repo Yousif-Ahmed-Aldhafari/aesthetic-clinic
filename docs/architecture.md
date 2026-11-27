@@ -1,5 +1,19 @@
 # Lamssa architecture
 
+## Phase 9.5 durable observability, alert outbox & clinical audit retention architecture
+
+Additive Migration 046 introduces `OperationalAlert`, `AlertOutboxMessage`, `OperationalIncident`, `AuditArchiveCheckpoint`, and `AuditLegalHold` under PostgreSQL `FORCE ROW LEVEL SECURITY`.
+- **Architectural Boundary Decoupling:** In compliance with `scripts/check-database-boundaries.mjs`, all database queries for alerts, outbox leasing, incidents, checkpoints, and legal holds are encapsulated in dedicated repositories:
+  - `apps/api/src/prisma/observability.repository.ts`
+  - `apps/api/src/prisma/audit-retention.repository.ts`
+- **Durable Alerting & Deduplication:** `OperationalAlertService` handles alert creation and updates. Alerts with matching `deduplicationKey` increment `eventCount` and update `lastObservedAt` in place without creating duplicate records. Resolved alerts that re-fire are transitioned back to `OPEN` and re-enqueued for external notification.
+- **Transactional Alert Outbox:** `AlertOutboxMessage` records are created within the same database transaction as the alert mutation. `AlertOutboxDispatcher` acquires message batches using PostgreSQL row-level locks (`SKIP LOCKED`) and distributed leases (`leasedUntil`). Standby workers automatically reclaim expired leases from crashed pods. Retries follow exponential backoff with jitter up to 5 attempts, routing exhausted messages to `DEAD_LETTER`.
+- **Notification Adapters:** Neutral `NotificationAdapter` abstraction supporting `WebhookNotificationAdapter` (HMAC-SHA256 request signatures with `X-Lamssa-Signature`), alongside fail-safe `PagerDutyNotificationAdapter` and `OpsGenieNotificationAdapter`.
+- **Telemetry & Traceability:** `TelemetryService` generates W3C `traceparent` headers, sanitizes database SQL statements by stripping literal values from query spans, and enforces strict whitelist cardinality rules on Prometheus metrics.
+- **Clinical Audit Retention & Legal Holds:** `AuditRetentionService` enforces statutory record retention: Adult (10 years), Pediatric (28 years), Obstetric (25 years), Financial (10 years), and Security (3 years). Active `AuditLegalHold` records unconditionally block record purges and deletions.
+- **WORM Cryptographic Archival:** `AuditArchivalService` seals audit checkpoints with continuous SHA-256 rolling hash chains ($\text{runningHash}_i = \text{SHA-256}(\text{runningHash}_{i-1} \parallel \text{JSON}(E_i))$) and HMAC-SHA256 manifest signatures. `AuditIntegrityVerifier` continuously scans checkpoints and triggers emergency `P1_CRITICAL` alerts upon detecting sequence gaps, reordering, or payload tampering.
+- **Operational Incident Management:** `IncidentResponseService` implements a structured incident response workflow (`INC-OPS-YYYYMMDD-XXX`) with lifecycle progression (`DETECTION -> INVESTIGATION -> CONTAINMENT -> RECOVERY -> POST_INCIDENT_REVIEW -> CLOSED`), strictly segregated from clinical adverse event reporting.
+
 ## Phase 3.1 clinical boundary
 
 `ClinicalEncounter`, `ClinicalNote`, `ClinicalNoteAmendment`, and `MedicalHistory` are sensitive tenant resources protected by doctor-only permissions, assigned-membership filtering, transaction-local tenant context, same-clinic foreign keys, and FORCE RLS. Signed content is database-immutable and corrections are append-only. Patient administration, clinic ownership, and platform administration confer no clinical access. See [clinical-records.md](clinical-records.md).

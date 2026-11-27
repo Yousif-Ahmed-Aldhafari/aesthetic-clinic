@@ -249,6 +249,10 @@ model Clinic {
   jointRangeOfMotionRecords JointRangeOfMotionRecord[]
   physiotherapyRehabilitationEpisodes PhysiotherapyRehabilitationEpisode[]
   physiotherapySessionRecords PhysiotherapySessionRecord[]
+  operationalAlerts OperationalAlert[]
+  operationalIncidents OperationalIncident[]
+  auditArchiveCheckpoints AuditArchiveCheckpoint[]
+  auditLegalHolds AuditLegalHold[]
 
   @@index([status, createdAt])
 }
@@ -6481,4 +6485,186 @@ model PhysiotherapySessionRecord {
   @@index([clinicId, patientId])
   @@index([clinicId, encounterId])
   @@index([clinicId, episodeId])
+}
+
+// ============================================================
+// Phase 9 Step 9.5: Durable Observability, Alert Routing & Incident Response
+// ============================================================
+
+enum OperationalAlertSeverity {
+  P1_CRITICAL
+  P2_MAJOR
+  P3_WARNING
+  P4_INFO
+}
+
+enum OperationalAlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum AlertNotificationChannel {
+  WEBHOOK
+  PAGERDUTY
+  OPSGENIE
+  EMAIL
+}
+
+enum AlertOutboxStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+  DEAD_LETTER
+}
+
+enum OperationalIncidentStatus {
+  DETECTION
+  INVESTIGATION
+  CONTAINMENT
+  RECOVERY
+  POST_INCIDENT_REVIEW
+  CLOSED
+}
+
+enum AuditLegalHoldStatus {
+  ACTIVE
+  RELEASED
+}
+
+enum AuditRetentionCategory {
+  ADULT
+  PEDIATRIC
+  OBSTETRIC
+  FINANCIAL
+  SECURITY
+}
+
+model OperationalAlert {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  clinicId             String?                  @db.Uuid
+  subsystem            String                   @db.VarChar(64)
+  severity             OperationalAlertSeverity @default(P3_WARNING)
+  ruleKey              String                   @db.VarChar(64)
+  title                String                   @db.VarChar(255)
+  description          String                   @db.Text
+  deduplicationKey     String                   @db.VarChar(255)
+  status               OperationalAlertStatus   @default(OPEN)
+  eventCount           Int                      @default(1)
+  firstObservedAt      DateTime                 @default(now()) @db.Timestamptz(3)
+  lastObservedAt       DateTime                 @default(now()) @db.Timestamptz(3)
+  acknowledgedAt       DateTime?                @db.Timestamptz(3)
+  acknowledgedByUserId String?                  @db.Uuid
+  resolvedAt           DateTime?                @db.Timestamptz(3)
+  resolvedByUserId     String?                  @db.Uuid
+  evidence             Json?
+  metadata             Json?
+  createdAt            DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @db.Timestamptz(3)
+
+  clinic               Clinic?                  @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  outboxMessages       AlertOutboxMessage[]
+
+  @@index([clinicId, status, severity])
+  @@index([deduplicationKey])
+  @@index([status, lastObservedAt])
+}
+
+model AlertOutboxMessage {
+  id             String                   @id @default(uuid()) @db.Uuid
+  alertId        String                   @db.Uuid
+  clinicId       String?                  @db.Uuid
+  channel        AlertNotificationChannel @default(WEBHOOK)
+  payload        Json
+  status         AlertOutboxStatus        @default(PENDING)
+  attempts       Int                      @default(0)
+  maxAttempts    Int                      @default(5)
+  nextAttemptAt  DateTime                 @default(now()) @db.Timestamptz(3)
+  leasedUntil    DateTime?                @db.Timestamptz(3)
+  leasedBy       String?                  @db.VarChar(128)
+  deliveredAt    DateTime?                @db.Timestamptz(3)
+  lastError      String?                  @db.Text
+  idempotencyKey String                   @unique @db.VarChar(128)
+  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                 @updatedAt @db.Timestamptz(3)
+
+  alert          OperationalAlert         @relation(fields: [alertId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([leasedUntil])
+  @@index([clinicId, status])
+}
+
+model OperationalIncident {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  clinicId           String?                   @db.Uuid
+  incidentNumber     String                    @unique @db.VarChar(64)
+  title              String                    @db.VarChar(255)
+  summary            String                    @db.Text
+  severity           OperationalAlertSeverity  @default(P2_MAJOR)
+  status             OperationalIncidentStatus @default(DETECTION)
+  leadResponderId    String?                   @db.Uuid
+  openedAt           DateTime                  @default(now()) @db.Timestamptz(3)
+  containedAt        DateTime?                 @db.Timestamptz(3)
+  recoveredAt        DateTime?                 @db.Timestamptz(3)
+  closedAt           DateTime?                 @db.Timestamptz(3)
+  postIncidentReview String?                   @db.Text
+  affectedSubsystems String[]                  @default([])
+  relatedAlertIds    String[]                  @default([])
+  metadata           Json?
+  createdAt          DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                  @updatedAt @db.Timestamptz(3)
+
+  clinic             Clinic?                   @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([clinicId, status, severity])
+  @@index([incidentNumber])
+}
+
+model AuditArchiveCheckpoint {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  clinicId               String?                @db.Uuid
+  periodStart            DateTime               @db.Timestamptz(3)
+  periodEnd              DateTime               @db.Timestamptz(3)
+  recordCount            Int                    @default(0)
+  category               AuditRetentionCategory @default(ADULT)
+  rootHash               String                 @db.VarChar(128)
+  previousCheckpointHash String?                @db.VarChar(128)
+  manifestSignature      String                 @db.Text
+  storageLocation        String                 @db.VarChar(512)
+  status                 String                 @default("SEALED") @db.VarChar(32)
+  retentionUntil         DateTime               @db.Timestamptz(3)
+  isLegalHold            Boolean                @default(false)
+  sealedAt               DateTime               @default(now()) @db.Timestamptz(3)
+  verifiedAt             DateTime?              @db.Timestamptz(3)
+  verificationResult     Json?
+  createdAt              DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime               @updatedAt @db.Timestamptz(3)
+
+  clinic                 Clinic?                @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([clinicId, category, status])
+  @@index([retentionUntil, isLegalHold])
+}
+
+model AuditLegalHold {
+  id                   String               @id @default(uuid()) @db.Uuid
+  clinicId             String?              @db.Uuid
+  referenceNumber      String               @unique @db.VarChar(64)
+  reason               String               @db.Text
+  scope                Json
+  status               AuditLegalHoldStatus @default(ACTIVE)
+  placedByUserId       String               @db.Uuid
+  placedAt             DateTime             @default(now()) @db.Timestamptz(3)
+  releasedByUserId     String?              @db.Uuid
+  releasedAt           DateTime?            @db.Timestamptz(3)
+  releaseJustification String?              @db.Text
+  createdAt            DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @db.Timestamptz(3)
+
+  clinic               Clinic?              @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([clinicId, status])
+  @@index([referenceNumber])
 }

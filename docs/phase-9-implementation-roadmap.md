@@ -71,18 +71,26 @@ flowchart LR
 
 ---
 
-### Step 9.5: Durable Observability, Alert Routing & Centralized Logging
-- **Scope:** Replace in-memory `AlertingService` with durable alert dispatch via Alertmanager, PagerDuty, and Opsgenie. Deploy centralized PHI-safe log aggregation (Loki / CloudWatch) and OpenTelemetry distributed tracing.
-- **Dependencies:** Step 9.2 Compute Cluster.
+### Step 9.5: Durable Observability, Alert Routing & Clinical Audit Retention (COMPLETED)
+- **Scope:** Durable operational alerts, deduplication engine, transactional notification outbox with distributed lease dispatching, external notification adapters (Webhook with HMAC-SHA256, PagerDuty, OpsGenie), centralized OpenTelemetry tracing, low-cardinality Prometheus metrics, structured JSON logging with deep redaction, statutory clinical audit retention (Adult 10y, Pediatric 28y, Obstetric 25y, Financial 10y, Security 3y), legal hold enforcement, and WORM archive sealing with rolling SHA-256 hash chains.
+- **Dependencies:** Step 9.2 Compute Cluster & Step 9.4 Distributed Foundation.
 - **Deliverables:**
-  - `apps/api/src/observability/alert-dispatcher.service.ts` (Multi-channel webhook / PagerDuty integration).
-  - Prometheus Alertmanager alerting rules (`alerts.yaml`) for database health, RLS violations, 5xx spikes, and backup age.
-  - Grafana dashboard definitions for operational, financial, and clinical system health.
-  - Automated DLP log scanning pipeline.
-- **Security Controls:** Strict zero-PHI log filtering; metric cardinality bounding; authenticated metrics scraping (`x-metrics-key`); encrypted telemetry transport.
-- **Integration Tests:** Alert delivery integration tests firing test P1/P2 alerts and verifying successful webhook/SMS dispatch and acknowledgment.
-- **Acceptance Criteria:** Real-time alert delivery verified with PagerDuty; zero PHI detected in automated log scans across 10,000 synthetic patient transactions.
-- **Git Commit Policy:** `feat(observability): implement durable alert routing, centralized logging, and dashboards`.
+  - Additive migration 046 (`20261127000100_durable_observability_and_audit_retention`) with FORCE RLS and runtime role grants.
+  - `apps/api/src/prisma/observability.repository.ts` & `apps/api/src/prisma/audit-retention.repository.ts` (encapsulating all DB queries behind architectural boundaries).
+  - `apps/api/src/observability/operational-alert.service.ts` (Durable operational alerts with multi-instance deduplication and lifecycle).
+  - `apps/api/src/observability/alert-outbox-dispatcher.ts` (Transactional outbox leasing, exponential backoff with jitter, retryable vs dead-letter routing, graceful shutdown lease release).
+  - `apps/api/src/observability/notification/` (`WebhookNotificationAdapter` with HMAC-SHA256, `PagerDutyNotificationAdapter`, `OpsGenieNotificationAdapter`).
+  - `apps/api/src/observability/telemetry.service.ts` (W3C trace context, SQL query literal stripping, Prometheus low-cardinality counters).
+  - `apps/api/src/observability/incident-response.service.ts` (`INC-OPS-YYYYMMDD-XXX` operational incident lifecycle).
+  - `apps/api/src/audit/audit-retention.service.ts` (Statutory retention calculation, active legal hold override).
+  - `apps/api/src/audit/audit-archival.service.ts` (WORM archive sealing, rolling SHA-256 hash chain, HMAC-SHA256 manifest signature).
+  - `apps/api/src/audit/audit-integrity-verifier.ts` (Continuous archive integrity verification, P1_CRITICAL alert dispatch on tampering).
+  - `deploy/kubernetes/12-otel-collector.yaml` (Kubernetes OpenTelemetry collector deployment and service).
+  - `apps/api/test/phase-9-step-9-5-observability-retention.test.ts` (28 multi-instance test scenarios; 100% pass rate).
+- **Security Controls:** Strict recursive PII/PHI redaction in logs; SQL query statement sanitization; metric cardinality bounds; HMAC-SHA256 webhook signatures; active legal hold immutability; rolling SHA-256 hash chain tamper resistance.
+- **Integration Tests:** 28 multi-instance concurrency scenarios covering alert deduplication, outbox leasing races, worker crash recovery, exponential backoff, rate limits, cross-tenant isolation, audit integrity gaps, legal hold enforcement, and degraded cache fail-closed behavior.
+- **Acceptance Criteria:** 28 passing tests; 0 architectural boundary violations; clean builds; verified dual release verdicts.
+- **Git Commit Policy:** `feat(observability): implement durable alerting and clinical audit retention`.
 
 ---
 

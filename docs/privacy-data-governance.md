@@ -1,5 +1,17 @@
 # Phase 2, Step 2.3 — Privacy, Data Retention and Data Governance
 
+## Phase 9.5 clinical audit retention, statutory limits & legal hold addendum
+
+In Phase 9 Step 9.5, statutory audit retention policies, legal holds, and immutable WORM cryptographic archival are formalized:
+- **Statutory Retention Categories**:
+  - `ADULT`: 10 years statutory preservation.
+  - `PEDIATRIC`: 28 years statutory preservation (10 years post age of majority).
+  - `OBSTETRIC`: 25 years statutory preservation.
+  - `FINANCIAL`: 10 years statutory tax and accounting retention.
+  - `SECURITY`: 3 years authentication and authorization audit retention.
+- **Unconditional Legal Hold Protection**: Active `AuditLegalHold` records unconditionally block all purges and deletions of records across the clinical and financial domain, regardless of statutory age.
+- **WORM Cryptographic Checkpoint Sealing**: Checkpoints are sealed with continuous SHA-256 rolling hash chains and HMAC-SHA256 manifest signatures. Any modification to audit records or sequence gaps triggers an immediate `P1_CRITICAL` alert via `AuditIntegrityVerifier`.
+
 ## Phase 3.1 clinical data addendum
 
 Clinical encounters, notes, amendments, allergies, medications, assessments, and medical history are `SENSITIVE_PERSONAL`. They are covered by encrypted database backups but deliberately excluded from the current administrative export. Retention remains dry-run only; no clinical row is automatically deleted. Export scope, legal holds, access disclosure, and jurisdiction-specific retention require clinical/legal approval.

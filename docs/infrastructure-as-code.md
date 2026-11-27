@@ -89,8 +89,10 @@ infra/
 - **`lamssa-migration-sa`**: Restricted to reading migrator credentials for DDL execution.
 
 ### 3.8 Monitoring (`infra/modules/monitoring`)
-- Encrypted CloudWatch log groups for application stdout and statutory audit logs (10-year retention).
-- Metric alarms for 5xx error spikes with SNS topic routing.
+- Encrypted CloudWatch/Cloud Monitoring log groups for application stdout and statutory audit logs (10-year retention).
+- Metric alarms for 5xx error spikes with notification channel routing.
+- **Audit Log Integrity Policy**: Cloud Monitoring alert policy firing immediately on log entries matching `CRITICAL: Audit integrity violation detected` or `انتهاك سلامة سجلات التدقيق المشفرة` to detect tampering in real time.
+- **Connection Pool Exhaustion Policy**: Cloud Monitoring alert policy firing when PostgreSQL active connections exceed 80% of `max_connections` (`> 160 connections`).
 
 ---
 

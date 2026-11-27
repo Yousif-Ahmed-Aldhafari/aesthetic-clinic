@@ -1,8 +1,12 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
   Headers,
+  Param,
+  Patch,
+  Post,
   Query,
   Req,
   Res,
@@ -17,7 +21,14 @@ import { MetricsService } from './metrics.service.js';
 import { ErrorTrackerService } from './error-tracker.service.js';
 import { AlertingService } from './alerting.service.js';
 import { StructuredLoggerService } from './structured-logger.service.js';
+import { OperationalAlertService } from './operational-alert.service.js';
+import { IncidentResponseService } from './incident-response.service.js';
 import { isPlatformOperator, validMonitoringCredential } from './operational-access.js';
+import type {
+  OperationalAlertSeverity,
+  OperationalAlertStatus,
+  OperationalIncidentStatus,
+} from './observability.types.js';
 
 @Controller()
 export class ObservabilityController {
@@ -27,6 +38,8 @@ export class ObservabilityController {
     private readonly errorTracker: ErrorTrackerService,
     private readonly alerting: AlertingService,
     private readonly logger: StructuredLoggerService,
+    private readonly operationalAlerts: OperationalAlertService,
+    private readonly incidentResponse: IncidentResponseService,
   ) {}
 
   // ============================================================
@@ -79,7 +92,7 @@ export class ObservabilityController {
   // ============================================================
 
   @Get('metrics')
-  @PublicRoute() // Custom authentication logic for metrics token or session
+  @PublicRoute()
   @Header('Cache-Control', 'no-store')
   async getMetrics(
     @Req() req: AuthRequest,
@@ -104,7 +117,6 @@ export class ObservabilityController {
   getDiagnostics(@Req() req: AuthRequest) {
     this.assertPlatformOperator(req);
 
-    // Evaluate current rules before returning diagnostics
     const activeAlerts = this.alerting.evaluateRules();
 
     return {
@@ -123,6 +135,91 @@ export class ObservabilityController {
     return {
       alerts: this.alerting.evaluateRules(),
     };
+  }
+
+  // ============================================================
+  // DURABLE OPERATIONAL ALERTS & INCIDENT WORKFLOWS
+  // ============================================================
+
+  @Get('observability/alerts')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async listDurableAlerts(
+    @Req() req: AuthRequest,
+    @Query('status') status?: OperationalAlertStatus,
+    @Query('severity') severity?: OperationalAlertSeverity,
+    @Query('subsystem') subsystem?: string,
+  ) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.operationalAlerts.listAlerts(req.auth!.principal, clinicId, {
+      status,
+      severity,
+      subsystem,
+    });
+  }
+
+  @Post('observability/alerts/:id/acknowledge')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async acknowledgeAlert(@Req() req: AuthRequest, @Param('id') id: string) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.operationalAlerts.acknowledgeAlert(id, req.auth!.principal, clinicId);
+  }
+
+  @Post('observability/alerts/:id/resolve')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async resolveAlert(@Req() req: AuthRequest, @Param('id') id: string) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.operationalAlerts.resolveAlert(id, req.auth!.principal, clinicId);
+  }
+
+  @Get('observability/incidents')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async listIncidents(
+    @Req() req: AuthRequest,
+    @Query('status') status?: OperationalIncidentStatus,
+    @Query('severity') severity?: OperationalAlertSeverity,
+  ) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.incidentResponse.listIncidents(req.auth!.principal, clinicId, {
+      status,
+      severity,
+    });
+  }
+
+  @Post('observability/incidents')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async createIncident(
+    @Req() req: AuthRequest,
+    @Body() body: { title: string; summary: string; severity: OperationalAlertSeverity; affectedSubsystems?: string[]; relatedAlertIds?: string[] },
+  ) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.incidentResponse.createIncident(
+      {
+        clinicId,
+        title: body.title,
+        summary: body.summary,
+        severity: body.severity,
+        affectedSubsystems: body.affectedSubsystems,
+        relatedAlertIds: body.relatedAlertIds,
+      },
+      req.auth!.principal,
+    );
+  }
+
+  @Patch('observability/incidents/:id/status')
+  @Authenticated()
+  @Header('Cache-Control', 'no-store')
+  async updateIncidentStatus(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: { status: OperationalIncidentStatus; notes?: string },
+  ) {
+    const clinicId = req.auth?.session?.selectedClinicId ?? undefined;
+    return this.incidentResponse.updateStatus(id, body.status, req.auth!.principal, clinicId);
   }
 
   private assertMonitoringCredential(metricsKey?: string): void {

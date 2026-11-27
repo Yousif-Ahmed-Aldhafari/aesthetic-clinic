@@ -98,3 +98,13 @@ Configured with `maxUnavailable: 1` to ensure that cluster upgrades or node drai
 
 - **Database Maintenance:** Cloud SQL maintenance windows are configured for Sunday mornings 03:00–04:00 UTC (06:00–07:00 KSA local time). Minor version upgrades and OS patches trigger an automated controlled failover, resulting in <30 seconds of transient connection resets.
 - **Application Rolling Updates:** Kubernetes rolling updates use `maxSurge: 1` and `maxUnavailable: 0` during deployments, spinning up new pods and verifying `/healthz` readiness before terminating older replicas.
+
+---
+
+## 6. Distributed Worker High Availability & Outbox Lease Recovery
+
+Added in Step 9.5:
+- **Transactional Alert Outbox Dispatcher (`AlertOutboxDispatcher`)**: Operates across multiple concurrent application worker pods.
+- **Distributed Lease Concurrency**: Workers acquire message batches using row-level locking (`FOR UPDATE SKIP LOCKED`) and stamp records with `leasedBy = <podId>` and `leasedUntil = NOW() + INTERVAL '30s'`.
+- **Crashed Worker Recovery**: If a worker pod crashes or is killed by the OOM-killer while holding active message leases, its lease expires automatically. Surviving worker pods immediately reclaim expired messages (`leasedUntil < NOW()`) and complete delivery without message loss or administrative intervention.
+- **Graceful Shutdown Cleanup**: During pod termination (`SIGTERM`), workers automatically release active in-flight leases back to `PENDING` state, enabling instant handoff to surviving pods.

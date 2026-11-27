@@ -6,6 +6,13 @@ import { ErrorTrackerService } from './error-tracker.service.js';
 import { AlertingService } from './alerting.service.js';
 import { CorrelationMiddleware } from './correlation.middleware.js';
 import { ObservabilityController } from './observability.controller.js';
+import { OperationalAlertService } from './operational-alert.service.js';
+import { AlertOutboxDispatcher } from './alert-outbox-dispatcher.js';
+import { WebhookNotificationAdapter } from './notification/webhook-notification-adapter.js';
+import { PagerDutyNotificationAdapter } from './notification/pagerduty-notification-adapter.js';
+import { OpsGenieNotificationAdapter } from './notification/opsgenie-notification-adapter.js';
+import { TelemetryService } from './telemetry.service.js';
+import { IncidentResponseService } from './incident-response.service.js';
 
 @Global()
 @Module({
@@ -17,6 +24,13 @@ import { ObservabilityController } from './observability.controller.js';
     ErrorTrackerService,
     AlertingService,
     CorrelationMiddleware,
+    OperationalAlertService,
+    AlertOutboxDispatcher,
+    WebhookNotificationAdapter,
+    PagerDutyNotificationAdapter,
+    OpsGenieNotificationAdapter,
+    TelemetryService,
+    IncidentResponseService,
   ],
   exports: [
     StructuredLoggerService,
@@ -24,6 +38,13 @@ import { ObservabilityController } from './observability.controller.js';
     ErrorTrackerService,
     AlertingService,
     CorrelationMiddleware,
+    OperationalAlertService,
+    AlertOutboxDispatcher,
+    WebhookNotificationAdapter,
+    PagerDutyNotificationAdapter,
+    OpsGenieNotificationAdapter,
+    TelemetryService,
+    IncidentResponseService,
   ],
 })
 export class ObservabilityModule implements NestModule {
