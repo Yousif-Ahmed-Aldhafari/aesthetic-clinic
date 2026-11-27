@@ -52,6 +52,7 @@
     "dr:manifest:create": "node scripts/backup-consistency-manifest.mjs",
     "dr:manifest:verify": "node scripts/verify-recovery-consistency.mjs",
     "dr:pitr": "node scripts/pitr-restore.mjs",
+    "dr:audit-genuine": "node scripts/audit-genuine-recovery.mjs",
     "release:verify-image": "node scripts/verify-image-signature.mjs",
     "check:boundaries": "node scripts/check-database-boundaries.mjs",
     "test:web": "npm run test --workspace @lamssa/web --",
