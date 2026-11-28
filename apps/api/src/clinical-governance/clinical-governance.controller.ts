@@ -262,6 +262,16 @@ export class ClinicalGovernanceController {
     return this.cds.emergencySuspendRule(req.auth!.principal, clinicId, ruleId, dto);
   }
 
+  @Post('cds/rules/:ruleId/reinstate')
+  async reinstateRule(
+    @Req() req: AuthRequest,
+    @Param('clinicId') clinicId: string,
+    @Param('ruleId') ruleId: string,
+    @Body('justification') justification: string,
+  ) {
+    return this.cds.reinstateRule(req.auth!.principal, clinicId, ruleId, justification);
+  }
+
   // --------------------------------------------------------------------------
   // 6. Medical Order Validation & Exception Override Endpoints
   // --------------------------------------------------------------------------

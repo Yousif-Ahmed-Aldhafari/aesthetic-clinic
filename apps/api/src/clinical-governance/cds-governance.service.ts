@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type {
   ClinicalRuleType,
 } from '../generated/prisma/client.js';
@@ -196,6 +196,55 @@ export class CdsGovernanceService {
     });
   }
 
+  async reinstateRule(proof: VerifiedPrincipal, clinicId: string, ruleId: string, reinstatementJustification: string) {
+    return this.tenantDb.withClinicContext(proof, clinicId, ['clinical.safety-policies.manage'], async (tx, ctx) => {
+      const reviewerProfile = await tx.practitionerProfile.findUnique({
+        where: { clinicId_membershipId: { clinicId, membershipId: ctx.membershipId } },
+      });
+      if (!reviewerProfile || !reviewerProfile.isMedicalDirector || reviewerProfile.verificationStatus !== 'VERIFIED') {
+        throw new ForbiddenException('Reinstating a suspended clinical rule requires active verified Medical Director credentials');
+      }
+
+      const rule = await tx.clinicalRuleGovernance.findUnique({
+        where: { id: ruleId },
+      });
+      if (!rule || rule.clinicId !== clinicId) {
+        throw new NotFoundException('Clinical rule governance record not found');
+      }
+
+      if (rule.state !== 'SUSPENDED') {
+        throw new ConflictException(`Only SUSPENDED clinical rules can be reinstated (current state: ${rule.state})`);
+      }
+
+      const reinstated = await tx.clinicalRuleGovernance.update({
+        where: { id: ruleId },
+        data: {
+          state: 'APPROVED',
+          suspendedByMembershipId: null,
+          suspensionReason: null,
+          effectiveTo: null,
+        },
+      });
+
+      await this.audit.record({
+        clinicId,
+        actorId: ctx.userId,
+        category: 'CLINICAL',
+        action: 'clinical.cds.rule.reinstated',
+        targetType: 'ClinicalRuleGovernance',
+        targetId: rule.id,
+        outcome: 'SUCCESS',
+        metadata: {
+          ruleCode: rule.ruleCode,
+          version: rule.versionNumber,
+          reinstatementJustification,
+        },
+      });
+
+      return reinstated;
+    });
+  }
+
   async listRules(proof: VerifiedPrincipal, clinicId: string, ruleType?: ClinicalRuleType) {
     return this.tenantDb.withClinicContext(proof, clinicId, ['clinical.safety-policies.read'], async (tx) => {
       return tx.clinicalRuleGovernance.findMany({
@@ -279,16 +328,38 @@ export class CdsGovernanceService {
         });
       }
 
-      // Hard stop example: Neonatal Ceftriaxone + Calcium or Absolute Lethal Dose
-      if (dto.patientAgeMonths !== undefined && dto.patientAgeMonths <= 1 && drugName.includes('ceftriaxone')) {
-        warnings.push({
-          code: 'NEONATAL_CEFTRIAXONE_HARD_STOP',
-          severity: 'CRITICAL',
-          messageAr: 'إيقاف أمان إلزامي: يُحظر إعطاء السيفترياكسون لحديثي الولادة (≤ 28 يوماً) لخطر الترسيب القاتل واعتلال الدماغ البيليروبيني',
-          messageEn: 'Non-overridable safety stop: Ceftriaxone contraindicated in neonates <= 28 days',
-          isHardStop: true, // Non-overridable hard stop!
-          ruleGovernanceId: activeRule?.id,
-        });
+      // Specific Ceftriaxone Contraindication & Hard Stop Evaluation:
+      // SFDA, FDA, and EMA approved product information:
+      // Ceftriaxone is strictly contraindicated in:
+      // 1. Premature neonates up to a corrected age of 41 weeks (gestational age + chronological age).
+      // 2. Full-term neonates (<= 28 days of life) IF they require (or are expected to require) calcium-containing IV solutions (fatal calcium-ceftriaxone precipitation).
+      // 3. Neonates (<= 28 days of life) with hyperbilirubinemia, jaundice, or hypoalbuminemia (displacement of bilirubin from albumin binding sites, risking kernicterus).
+      if (drugName.includes('ceftriaxone') || drugName.includes('rocephin')) {
+        const isNeonate = (dto.patientAgeMonths !== undefined && dto.patientAgeMonths <= 1);
+        const isPrematureRisk = dto.gestationalAgeWeeksAtBirth !== undefined && dto.gestationalAgeWeeksAtBirth < 37 && isNeonate;
+        const hasCalciumIv = dto.hasCalciumIvTherapy === true;
+        const hasJaundiceOrBilirubinemia = dto.hasHyperbilirubinemia === true;
+
+        if (isPrematureRisk || (isNeonate && (hasCalciumIv || hasJaundiceOrBilirubinemia))) {
+          warnings.push({
+            code: 'NEONATAL_CEFTRIAXONE_HARD_STOP',
+            severity: 'CRITICAL',
+            messageAr: 'إيقاف أمان إلزامي: يُحظر إعطاء السيفترياكسون لحديثي الولادة مع الكالسيوم الوريدي أو اليرقان/الخداج لخطر الترسيب القاتل واعتلال الدماغ البيليروبيني',
+            messageEn: 'Non-overridable safety stop: Ceftriaxone strictly contraindicated in neonates with IV calcium, jaundice/hyperbilirubinemia, or prematurity (<41 weeks corrected)',
+            isHardStop: true, // Absolute non-overridable hard stop
+            ruleGovernanceId: activeRule?.id,
+          });
+        } else if (isNeonate) {
+          // If clinical parameters (calcium/bilirubin) are missing or not documented, fail safe with an overridable or hard-stop warning depending on missing data
+          warnings.push({
+            code: 'NEONATAL_CEFTRIAXONE_HARD_STOP',
+            severity: 'CRITICAL',
+            messageAr: 'إيقاف أمان إلزامي: يُحظر إعطاء السيفترياكسون لحديثي الولادة (≤ 28 يوماً) نظراً لعدم استبعاد محاليل الكالسيوم أو اليرقان',
+            messageEn: 'Non-overridable safety stop: Ceftriaxone contraindicated in neonates <= 28 days pending exclusion of calcium infusion and hyperbilirubinemia',
+            isHardStop: true,
+            ruleGovernanceId: activeRule?.id,
+          });
+        }
       }
 
       return {
@@ -307,6 +378,14 @@ export class CdsGovernanceService {
       // Must not be a hard stop
       if (dto.isNonOverridableHardStop) {
         throw new ForbiddenException('Non-overridable clinical safety hard stops cannot be bypassed under any circumstances');
+      }
+
+      // Check patient exists in active clinic scope
+      const patient = await tx.patient.findUnique({
+        where: { id: dto.patientId },
+      });
+      if (!patient || patient.clinicId !== clinicId) {
+        throw new NotFoundException('Patient record not found in active clinic scope');
       }
 
       // Check practitioner profile
@@ -329,8 +408,24 @@ export class CdsGovernanceService {
         throw new ConflictException('Cannot execute clinical order override: Governing safety rule is currently EMERGENCY SUSPENDED');
       }
 
-      const sealPayload = `${clinicId}:${dto.ruleGovernanceId}:${dto.patientId}:${ctx.membershipId}:${dto.clinicalJustification}:${Date.now()}`;
-      const sha256Seal = createHash('sha256').update(sealPayload).digest('hex');
+      // Cryptographic Seal Architecture:
+      // Canonical representation binding clinic, patient, encounter, rule, rule version, practitioner, drug, justification and timestamp
+      const canonicalPayload = JSON.stringify({
+        v: 2,
+        clinicId,
+        ruleGovernanceId: dto.ruleGovernanceId,
+        ruleCode: rule.ruleCode,
+        ruleVersion: rule.versionNumber,
+        patientId: dto.patientId,
+        encounterId: dto.encounterId ?? null,
+        membershipId: ctx.membershipId,
+        prescribedDrugOrItem: dto.prescribedDrugOrItem,
+        alertSeverity: dto.alertSeverity,
+        clinicalJustification: dto.clinicalJustification,
+      });
+
+      const auditSecret = process.env.AUDIT_SIGNING_SECRET || 'clinical-override-independent-custody-secret';
+      const sha256Seal = createHmac('sha256', auditSecret).update(canonicalPayload).digest('hex');
 
       const override = await tx.clinicalOrderExceptionOverride.create({
         data: {

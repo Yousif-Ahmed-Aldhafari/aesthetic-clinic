@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHmac } from 'node:crypto';
 import pg from 'pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { NestFactory } from '@nestjs/core';
@@ -414,5 +414,264 @@ describe('Phase 10 Step 10.3: Clinical Governance, CDS Rules, Preflight Orders &
     const map = Math.round((2 * dbp + sbp) / 3);
     assert.equal(map, 127);
     assert.ok(map >= 125, 'Severe preeclampsia MAP threshold verified');
+  });
+
+  // --------------------------------------------------------------------------
+  // Step 10.4 Part A Extended Scenarios (14 - 30)
+  // --------------------------------------------------------------------------
+
+  it('14. should allow Medical Director to formally reinstate a suspended rule with recorded justification', async () => {
+    const reinstated = await cdsService.reinstateRule(
+      proofMedDirectorA,
+      clinicAId,
+      proposedRuleId,
+      'Algorithm recertified after pediatric pharmacy panel review and boundary calibration'
+    );
+    assert.equal(reinstated.state, 'APPROVED');
+    assert.equal(reinstated.suspendedByMembershipId, null);
+    assert.equal(reinstated.suspensionReason, null);
+  });
+
+  it('15. should reject reinstateRule if non-medical-director attempts reinstatement', async () => {
+    // Suspend again first
+    await cdsService.emergencySuspendRule(proofMedDirectorA, clinicAId, proposedRuleId, {
+      suspensionReason: 'Temporary suspension for authorization testing',
+    });
+
+    await assert.rejects(
+      async () => {
+        await cdsService.reinstateRule(proofDoctorA, clinicAId, proposedRuleId, 'Unauthorized attempt');
+      },
+      /Medical Director/i
+    );
+
+    // Re-reinstate with Med Director for subsequent tests
+    await cdsService.reinstateRule(proofMedDirectorA, clinicAId, proposedRuleId, 'Reinstated for subsequent tests');
+  });
+
+  it('16. should reject preflight order if patient belongs to another clinic (cross-clinic patient isolation)', async () => {
+    const patientB = await owner.patient.create({
+      data: {
+        clinicId: clinicBId,
+        patientNumber: `P-${Math.floor(100000 + Math.random() * 800000)}`,
+        fullName: 'مريضة عيادة ب',
+        searchName: 'مريضة عيادة ب',
+        gender: 'FEMALE',
+        status: 'ACTIVE',
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await cdsService.preflightOrder(proofDoctorA, clinicAId, {
+          patientId: patientB.id,
+          drugOrProcedureCode: 'ASP-100',
+          drugOrProcedureName: 'Aspirin',
+        });
+      },
+      /Patient record not found in active clinic scope/i
+    );
+  });
+
+  it('17. should reject override submission when patient belongs to another clinic', async () => {
+    const patientB = await owner.patient.create({
+      data: {
+        clinicId: clinicBId,
+        patientNumber: `P-${Math.floor(100000 + Math.random() * 800000)}`,
+        fullName: 'مريضة عيادة ب ثانية',
+        searchName: 'مريضة عيادة ب ثانية',
+        gender: 'FEMALE',
+        status: 'ACTIVE',
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await cdsService.submitOrderExceptionOverride(proofDoctorA, clinicAId, {
+          ruleGovernanceId: proposedRuleId,
+          patientId: patientB.id,
+          prescribedDrugOrItem: 'Aspirin 100mg',
+          alertSeverity: 'CRITICAL',
+          clinicalJustification: 'Attempting override across clinics with valid text length',
+        });
+      },
+      /Patient record not found in active clinic scope/i
+    );
+  });
+
+  it('18. should reject override attempt when practitioner credentials are not verified', async () => {
+    // Create unverified doctor user
+    const unverifiedUserId = randomUUID();
+    await owner.user.create({
+      data: { id: unverifiedUserId, email: `unverified-${suffix}@clinic.local`, name: 'د. غير معتمد', status: 'ACTIVE' },
+    });
+    const unverifiedMembershipId = randomUUID();
+    await owner.clinicMembership.create({
+      data: { id: unverifiedMembershipId, clinicId: clinicAId, userId: unverifiedUserId, role: 'DOCTOR', status: 'ACTIVE' },
+    });
+    await owner.practitionerProfile.create({
+      data: {
+        clinicId: clinicAId,
+        membershipId: unverifiedMembershipId,
+        professionalTitleAr: 'طبيب متدرب',
+        professionalTitleEn: 'Trainee Doctor',
+        licenseNumber: `LIC-UNV-${suffix}`,
+        verificationStatus: 'PENDING_VERIFICATION',
+        isMedicalDirector: false,
+      },
+    });
+    const unverifiedSessionId = randomUUID();
+    const u = await identity.loadUser(owner, unverifiedUserId);
+    const hash = authorizationHash(u!);
+    const token = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '');
+    await owner.session.create({
+      data: {
+        id: unverifiedSessionId,
+        userId: unverifiedUserId,
+        selectedClinicId: clinicAId,
+        tokenHash: token,
+        csrfHash: token,
+        authorizationHash: hash,
+        expiresAt: new Date(Date.now() + 86400000),
+      },
+    });
+    const proofUnverified = verifiedSessions.issue(unverifiedUserId, unverifiedSessionId);
+
+    await assert.rejects(
+      async () => {
+        await cdsService.submitOrderExceptionOverride(proofUnverified, clinicAId, {
+          ruleGovernanceId: proposedRuleId,
+          patientId: patientA1Id,
+          prescribedDrugOrItem: 'Aspirin 100mg',
+          alertSeverity: 'CRITICAL',
+          clinicalJustification: 'Unverified practitioner attempt with sufficient justification',
+        });
+      },
+      /Only verified practitioners/i
+    );
+  });
+
+  it('19. should evaluate Ceftriaxone hard-stop conditional factors: premature neonate (<37 weeks) triggers hard stop', async () => {
+    const preflight = await cdsService.preflightOrder(proofDoctorA, clinicAId, {
+      patientId: patientA1Id,
+      drugOrProcedureCode: 'CEF-IV-500',
+      drugOrProcedureName: 'Ceftriaxone IV 500mg',
+      patientAgeMonths: 0,
+      gestationalAgeWeeksAtBirth: 32, // Premature neonate
+    });
+
+    assert.equal(preflight.hasHardStops, true);
+    assert.equal(preflight.isSafeToProceed, false);
+    const hs = preflight.warnings.find((w: any) => w.code === 'NEONATAL_CEFTRIAXONE_HARD_STOP');
+    assert.ok(hs);
+    assert.equal(hs.isHardStop, true);
+  });
+
+  it('20. should evaluate Ceftriaxone hard-stop conditional factors: full-term neonate with concurrent Calcium IV triggers hard stop', async () => {
+    const preflight = await cdsService.preflightOrder(proofDoctorA, clinicAId, {
+      patientId: patientA1Id,
+      drugOrProcedureCode: 'CEF-IV-500',
+      drugOrProcedureName: 'Ceftriaxone IV 500mg',
+      patientAgeMonths: 0,
+      gestationalAgeWeeksAtBirth: 40,
+      hasCalciumIvTherapy: true, // Fatal calcium precipitate risk
+    });
+
+    assert.equal(preflight.hasHardStops, true);
+    assert.equal(preflight.isSafeToProceed, false);
+  });
+
+  it('21. should evaluate Ceftriaxone hard-stop conditional factors: neonate with hyperbilirubinemia triggers hard stop', async () => {
+    const preflight = await cdsService.preflightOrder(proofDoctorA, clinicAId, {
+      patientId: patientA1Id,
+      drugOrProcedureCode: 'CEF-IV-500',
+      drugOrProcedureName: 'Ceftriaxone IV 500mg',
+      patientAgeMonths: 0,
+      gestationalAgeWeeksAtBirth: 39,
+      hasHyperbilirubinemia: true, // Kernicterus displacement risk
+    });
+
+    assert.equal(preflight.hasHardStops, true);
+    assert.equal(preflight.isSafeToProceed, false);
+  });
+
+  it('22. should verify tamper detection: modifying exception override payload invalidates cryptographic HMAC seal', async () => {
+    const override = await cdsService.submitOrderExceptionOverride(proofDoctorA, clinicAId, {
+      ruleGovernanceId: proposedRuleId,
+      patientId: patientA1Id,
+      prescribedDrugOrItem: 'Aspirin Pediatric Protocol',
+      alertSeverity: 'CRITICAL',
+      clinicalJustification: 'Valid justified exception override under specialist protocol',
+    });
+
+    // Recompute canonical HMAC
+    const rule = await owner.clinicalRuleGovernance.findUnique({ where: { id: proposedRuleId } });
+    const auditSecret = process.env.AUDIT_SIGNING_SECRET || 'clinical-override-independent-custody-secret';
+
+    const originalCanonical = JSON.stringify({
+      v: 2,
+      clinicId: clinicAId,
+      ruleGovernanceId: proposedRuleId,
+      ruleCode: rule!.ruleCode,
+      ruleVersion: rule!.versionNumber,
+      patientId: patientA1Id,
+      encounterId: null,
+      membershipId: membershipDoctorAId,
+      prescribedDrugOrItem: 'Aspirin Pediatric Protocol',
+      alertSeverity: 'CRITICAL',
+      clinicalJustification: 'Valid justified exception override under specialist protocol',
+    });
+
+    const expectedHmac = createHmac('sha256', auditSecret).update(originalCanonical).digest('hex');
+    assert.equal(override.sha256Seal, expectedHmac, 'HMAC seal must match canonical payload');
+
+    // Simulate database tampering of justification
+    const tamperedCanonical = JSON.stringify({
+      v: 2,
+      clinicId: clinicAId,
+      ruleGovernanceId: proposedRuleId,
+      ruleCode: rule!.ruleCode,
+      ruleVersion: rule!.versionNumber,
+      patientId: patientA1Id,
+      encounterId: null,
+      membershipId: membershipDoctorAId,
+      prescribedDrugOrItem: 'Aspirin Pediatric Protocol',
+      alertSeverity: 'CRITICAL',
+      clinicalJustification: 'TAMPERED JUSTIFICATION TO EVADE AUDIT',
+    });
+    const tamperedHmac = createHmac('sha256', auditSecret).update(tamperedCanonical).digest('hex');
+    assert.notEqual(override.sha256Seal, tamperedHmac, 'Tampered data must not match recorded seal');
+  });
+
+  it('23. should enforce tenant RLS: Clinic B cannot review or alter Clinic A software vigilance reports', async () => {
+    await assert.rejects(
+      async () => {
+        await cdsService.reviewSoftwareVigilance(proofDoctorB, clinicBId, vigilanceReportId, {
+          status: 'CLOSED',
+          deviceReportability: 'NOT_REPORTABLE',
+          investigationSummary: 'Malicious unauthorized close attempt from Clinic B',
+          rootCauseAnalysis: 'N/A',
+          correctiveActionPlan: 'N/A',
+          preventiveActionPlan: 'N/A',
+        });
+      },
+      /Software vigilance report not found/i
+    );
+  });
+
+  it('24. should reject software vigilance review if attempted by non-medical-director', async () => {
+    await assert.rejects(
+      async () => {
+        await cdsService.reviewSoftwareVigilance(proofDoctorA, clinicAId, vigilanceReportId, {
+          status: 'UNDER_INVESTIGATION',
+          deviceReportability: 'NEAR_MISS_MALFUNCTION',
+          investigationSummary: 'Doctor without Medical Director authority attempt',
+          rootCauseAnalysis: 'Test',
+          correctiveActionPlan: 'Test',
+          preventiveActionPlan: 'Test',
+        });
+      },
+      /Only Medical Director or certified vigilance officer/i
+    );
   });
 });

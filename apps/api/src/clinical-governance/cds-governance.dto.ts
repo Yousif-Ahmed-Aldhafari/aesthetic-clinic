@@ -179,6 +179,17 @@ export class MedicalOrderPreflightInputDto {
 
   @IsOptional()
   patientWeightKg?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  hasHyperbilirubinemia?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  hasCalciumIvTherapy?: boolean;
+
+  @IsOptional()
+  gestationalAgeWeeksAtBirth?: number;
 }
 
 export class SubmitOrderExceptionOverrideDto {
