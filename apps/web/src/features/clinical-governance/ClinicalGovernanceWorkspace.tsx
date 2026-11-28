@@ -12,8 +12,11 @@ interface Props {
 
 type GovernanceTab =
   | 'policies'
+  | 'cds-rules'
+  | 'order-preflight'
   | 'privileges'
   | 'incidents'
+  | 'software-vigilance'
   | 'break-glass'
   | 'interoperability'
   | 'compliance';
@@ -207,6 +210,18 @@ export function ClinicalGovernanceWorkspace({ clinic, csrfToken, onAuthError }: 
           📜 السياسات والبروتوكولات السريرية
         </button>
         <button
+          className={activeTab === 'cds-rules' ? 'active' : ''}
+          onClick={() => setActiveTab('cds-rules')}
+        >
+          🧠 قواعد الدعم السريري (CDS)
+        </button>
+        <button
+          className={activeTab === 'order-preflight' ? 'active' : ''}
+          onClick={() => setActiveTab('order-preflight')}
+        >
+          🛡️ فحص الأمان للأوامر الطبية
+        </button>
+        <button
           className={activeTab === 'privileges' ? 'active' : ''}
           onClick={() => setActiveTab('privileges')}
         >
@@ -217,6 +232,12 @@ export function ClinicalGovernanceWorkspace({ clinic, csrfToken, onAuthError }: 
           onClick={() => setActiveTab('incidents')}
         >
           🚨 حوادث وسلامة المرضى
+        </button>
+        <button
+          className={activeTab === 'software-vigilance' ? 'active' : ''}
+          onClick={() => setActiveTab('software-vigilance')}
+        >
+          🔬 التيقظ لسلامة البرمجيات الطبية (Vigilance)
         </button>
         <button
           className={activeTab === 'break-glass' ? 'active' : ''}
@@ -556,6 +577,157 @@ export function ClinicalGovernanceWorkspace({ clinic, csrfToken, onAuthError }: 
           </div>
         </section>
       )}
-    </div>
+
+      {/* ------------------------------------------------------------- */}
+      {/* Tab: قواعد الدعم السريري (CDS) */}
+      {/* ------------------------------------------------------------- */}
+      {activeTab === 'cds-rules' && (
+        <div className="gov-tab-pane" data-testid="cds-rules-pane">
+          <div className="gov-pane-header">
+            <div>
+              <h3>قواعد الدعم واتخاذ القرار السريري (CDS Rules Governance)</h3>
+              <p className="gov-pane-desc">
+                حوكمة دورة حياة خوارزميات الدعم السريري وفق معايير SFDA MDS-G023 وMDS-G027 وتوثيق موافقة المدير الطبي.
+              </p>
+            </div>
+          </div>
+
+          <div className="gov-info-callout" role="note">
+            <strong>تنبيه الأمان السريري:</strong> جميع خوارزميات حساب الجرعات وتاريخ الحمل وتنبيهات تسمم الحمل وضغط العين هي أدوات استشارية مساعدة وتتطلب اعتماداً نشطاً من المدير الطبي وتأكيد الطبيب المرخص قبل الصرف أو الإجراء.
+          </div>
+
+          <div className="cds-rules-table-container">
+            <table className="gov-table" aria-label="جدول قواعد الدعم السريري">
+              <thead>
+                <tr>
+                  <th>رمز القاعدة</th>
+                  <th>العنوان والنوع</th>
+                  <th>المرجعية الإكلينيكية</th>
+                  <th>الفئة المستهدفة</th>
+                  <th>الحالة</th>
+                  <th>إجراءات الحوكمة</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>PEDIATRIC_DOSING_SAFETY</code></td>
+                  <td><strong>فحص أمان الجرعات الدوائية للأطفال</strong><br /><small>PEDIATRIC_DOSING_SAFETY (v1)</small></td>
+                  <td>SFDA / BNF for Children / Lexicomp</td>
+                  <td>الأطفال وحديثو الولادة (0-18 سنة)</td>
+                  <td><span className="gov-badge gov-badge-approved">معتمدة (APPROVED)</span></td>
+                  <td>
+                    <button className="gov-btn-danger" onClick={() => alert('إيقاف طوارئ للقاعدة')} aria-label="تعليق طارئ للقاعدة">
+                      تعليق طارئ (Suspend)
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>PREECLAMPSIA_ALERT</code></td>
+                  <td><strong>تنبيه اشتباه ما قبل الإرجاج</strong><br /><small>PREECLAMPSIA_ALERT (v1)</small></td>
+                  <td>ISSHP / NICE NG133 / ACOG</td>
+                  <td>الحوامل بعد الأسبوع 20 والنفاس</td>
+                  <td><span className="gov-badge gov-badge-approved">معتمدة (APPROVED)</span></td>
+                  <td>
+                    <button className="gov-btn-danger" onClick={() => alert('إيقاف طوارئ للقاعدة')} aria-label="تعليق طارئ للقاعدة">
+                      تعليق طارئ (Suspend)
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>OBSTETRIC_DATING</code></td>
+                  <td><strong>مطابقة حساب عمر الحمل وموعد الولادة</strong><br /><small>OBSTETRIC_DATING (v1)</small></td>
+                  <td>ACOG Committee Opinion 700 / SOGC</td>
+                  <td>الرعاية السابقة للولادة وتوليد</td>
+                  <td><span className="gov-badge gov-badge-approved">معتمدة (APPROVED)</span></td>
+                  <td>
+                    <button className="gov-btn-danger" onClick={() => alert('إيقاف طوارئ للقاعدة')} aria-label="تعليق طارئ للقاعدة">
+                      تعليق طارئ (Suspend)
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>OPHTHALMIC_IOP_ALERT</code></td>
+                  <td><strong>تنبيه فحص ضغط العين والاشتباه بالجلوكوما</strong><br /><small>OPHTHALMIC_IOP_ALERT (v1)</small></td>
+                  <td>AAO Preferred Practice Pattern</td>
+                  <td>فحص العيون وطب العيون العام</td>
+                  <td><span className="gov-badge gov-badge-approved">معتمدة (APPROVED)</span></td>
+                  <td>
+                    <button className="gov-btn-danger" onClick={() => alert('إيقاف طوارئ للقاعدة')} aria-label="تعليق طارئ للقاعدة">
+                      تعليق طارئ (Suspend)
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* Tab: فحص الأمان للأوامر الطبية */}
+      {/* ------------------------------------------------------------- */}
+      {activeTab === 'order-preflight' && (
+        <div className="gov-tab-pane" data-testid="order-preflight-pane">
+          <div className="gov-pane-header">
+            <div>
+              <h3>فحص الأمان الاستباقي للأوامر والوصفات الطبية (Preflight Safety)</h3>
+              <p className="gov-pane-desc">
+                التحقق التلقائي من موانع الاستعمال وتعارضات الحساسية والجرعات القصوى وإدارة التجاوزات الاستثنائية الموثقة.
+              </p>
+            </div>
+          </div>
+
+          <div className="gov-preflight-demo" style={{ background: '#f8fafc', padding: '1.25rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+            <h4 style={{ margin: '0 0 0.75rem 0' }}>مصفوفة حواجز الأمان الدوائي (Safety Guardrails):</h4>
+            <ul style={{ paddingRight: '1.5rem', lineHeight: '1.8' }}>
+              <li><strong>حاجز أمان إلزامي غير قابل للتجاوز (Hard Stop):</strong> يُحظر إعطاء السيفترياكسون لحديثي الولادة (≤ 28 يوماً) تحت أي ظرف.</li>
+              <li><strong>تجاوز استثنائي مشروط (Clinician Override):</strong> يتطلب تبريراً طبياً موثقاً لا يقل عن 20 حرفاً مع ختم تشفير SHA-256 للموافقة على الأسبرين أو التتراسيكلين للأطفال عند وجود مسوغ إكلينيكي.</li>
+              <li><strong>التحقق المهني المسبق:</strong> رفض أي أمر طبي أو وصفة صادرة عن ممارس غير مفعل أو غير موثق الاعتماد المهني.</li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* Tab: التيقظ لسلامة البرمجيات الطبية (Vigilance) */}
+      {/* ------------------------------------------------------------- */}
+      {activeTab === 'software-vigilance' && (
+        <div className="gov-tab-pane" data-testid="software-vigilance-pane">
+          <div className="gov-pane-header">
+            <div>
+              <h3>التيقظ لسلامة الأجهزة والبرمجيات الطبية (Medical Device Vigilance)</h3>
+              <p className="gov-pane-desc">
+                رصد وتقييم الأعطال البرمجية والخلل في خوارزميات الدعم السريري والإبلاغ التنظيمي لهيئة الغذاء والدواء (SFDA).
+              </p>
+            </div>
+          </div>
+
+          <div className="vigilance-reports-list">
+            <table className="gov-table" aria-label="سجل تقارير التيقظ للبرمجيات الطبية">
+              <thead>
+                <tr>
+                  <th>رقم التقرير</th>
+                  <th>الوحدة البرمجية</th>
+                  <th>تصنيف الخطر المحتمل</th>
+                  <th>قابلية الإبلاغ للهيئة (SFDA)</th>
+                  <th>الحالة</th>
+                  <th>الإجراء التصحيحي (CAPA)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>VIG-SFDA-2026-001</code></td>
+                  <td>وحدة جرعات الأطفال (Pediatrics Dosing)</td>
+                  <td>خطر جرعة زائدة محتملة لعدم تحديث الوزن</td>
+                  <td><span className="gov-badge gov-badge-info">قيد دراسة التقرير</span></td>
+                  <td><span className="gov-badge gov-badge-pending">DETECTED</span></td>
+                  <td>إلزام قياس الوزن خلال 14 يوماً كشرط مسبق للصرف</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+</div>
   );
 }

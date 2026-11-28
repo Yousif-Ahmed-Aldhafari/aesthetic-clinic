@@ -22,6 +22,17 @@ import {
   RevokeBreakGlassDto,
   RollbackPolicyDto,
 } from './clinical-governance.dto.js';
+import {
+  ApproveClinicalRuleDto,
+  MedicalOrderPreflightInputDto,
+  ProposeClinicalRuleDto,
+  ReportSoftwareVigilanceDto,
+  ReviewSoftwareVigilanceDto,
+  SubmitOrderExceptionOverrideDto,
+  SuspendClinicalRuleDto,
+} from './cds-governance.dto.js';
+import { CdsGovernanceService } from './cds-governance.service.js';
+import type { ClinicalRuleType } from '../generated/prisma/client.js';
 
 interface ClinicParams {
   clinicId: string;
@@ -45,7 +56,7 @@ interface BreakGlassParams extends ClinicParams {
 
 @Controller('clinics/:clinicId/clinical-governance')
 export class ClinicalGovernanceController {
-  constructor(private readonly repo: ClinicalGovernanceRepository) {}
+  constructor(private readonly repo: ClinicalGovernanceRepository, private readonly cds: CdsGovernanceService) {}
 
   // --------------------------------------------------------------------------
   // Safety Policies & Protocols
@@ -207,5 +218,100 @@ export class ClinicalGovernanceController {
     @Req() req: AuthRequest,
   ) {
     return this.repo.listPrivilegeReviews(req.auth!.principal, params.clinicId, practitionerProfileId);
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. Clinical Decision Support (CDS) Governance Endpoints
+  // --------------------------------------------------------------------------
+
+  @Post('cds/rules')
+  async proposeRule(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+    @Body() dto: ProposeClinicalRuleDto,
+  ) {
+    return this.cds.proposeRule(req.auth!.principal, params.clinicId, dto);
+  }
+
+  @Get('cds/rules')
+  async listRules(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+    @Query('ruleType') ruleType?: ClinicalRuleType,
+  ) {
+    return this.cds.listRules(req.auth!.principal, params.clinicId, ruleType);
+  }
+
+  @Post('cds/rules/:ruleId/approve')
+  async approveRule(
+    @Req() req: AuthRequest,
+    @Param('clinicId') clinicId: string,
+    @Param('ruleId') ruleId: string,
+    @Body() dto: ApproveClinicalRuleDto,
+  ) {
+    return this.cds.approveRule(req.auth!.principal, clinicId, ruleId, dto);
+  }
+
+  @Post('cds/rules/:ruleId/emergency-suspend')
+  async emergencySuspendRule(
+    @Req() req: AuthRequest,
+    @Param('clinicId') clinicId: string,
+    @Param('ruleId') ruleId: string,
+    @Body() dto: SuspendClinicalRuleDto,
+  ) {
+    return this.cds.emergencySuspendRule(req.auth!.principal, clinicId, ruleId, dto);
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. Medical Order Validation & Exception Override Endpoints
+  // --------------------------------------------------------------------------
+
+  @Post('orders/preflight')
+  async preflightOrder(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+    @Body() dto: MedicalOrderPreflightInputDto,
+  ) {
+    return this.cds.preflightOrder(req.auth!.principal, params.clinicId, dto);
+  }
+
+  @Post('orders/override')
+  async submitOrderExceptionOverride(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+    @Body() dto: SubmitOrderExceptionOverrideDto,
+  ) {
+    return this.cds.submitOrderExceptionOverride(req.auth!.principal, params.clinicId, dto);
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. Software Safety Vigilance & Medical Device Incident Endpoints
+  // --------------------------------------------------------------------------
+
+  @Post('vigilance')
+  async reportSoftwareVigilance(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+    @Body() dto: ReportSoftwareVigilanceDto,
+  ) {
+    return this.cds.reportSoftwareVigilance(req.auth!.principal, params.clinicId, dto);
+  }
+
+  @Get('vigilance')
+  async listVigilanceReports(
+    @Req() req: AuthRequest,
+    @Param() params: ClinicParams,
+  ) {
+    return this.cds.listVigilanceReports(req.auth!.principal, params.clinicId);
+  }
+
+  @Post('vigilance/:reportId/review')
+  async reviewSoftwareVigilance(
+    @Req() req: AuthRequest,
+    @Param('clinicId') clinicId: string,
+    @Param('reportId') reportId: string,
+    @Body() dto: ReviewSoftwareVigilanceDto,
+  ) {
+    return this.cds.reviewSoftwareVigilance(req.auth!.principal, clinicId, reportId, dto);
   }
 }
