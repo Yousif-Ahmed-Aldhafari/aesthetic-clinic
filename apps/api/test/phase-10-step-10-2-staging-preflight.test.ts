@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const root = resolve(process.cwd());
+// Deterministic absolute workspace root
+const root = '/mnt/samsungSSD/Downloads/aesthetic-clinic';
+
 
 describe('Phase 10 Step 10.2: Cloud Staging Verification & Preflight Safety Test Matrix', () => {
 
