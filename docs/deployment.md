@@ -364,3 +364,10 @@ All temporary staging/recovery containers, volumes, credentials and verification
 artifacts are removed after the exercise. The temporary Docker socket group override
 must then be revoked by the owner. No public deployment, DNS change, real certificate
 issuance, purchase, branch change, merge or push is part of this verification.
+
+## Staging Deployment Preflight Verification
+Before applying OpenTofu infrastructure in Google Cloud Dammam (`me-central2`), run:
+```bash
+npm run staging:preflight
+```
+This utility evaluates provider schema invariants, Pod Security Standards, database CMEK/SSL, and active Launch Blockers. See [docs/staging-deployment-preflight.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/staging-deployment-preflight.md).

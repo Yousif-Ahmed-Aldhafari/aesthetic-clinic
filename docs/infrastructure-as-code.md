@@ -103,3 +103,6 @@ Automated policy enforcement is executed via `scripts/check-infrastructure.mjs`:
 - Rejects unencrypted persistent storage.
 - Rejects non-sovereign cloud regions (e.g. rejects UAE or Qatar when Saudi sovereignty is mandated).
 - Rejects privileged or root container definitions.
+
+## Cloud Staging Preflight Checker
+Run `npm run staging:preflight` to validate all 8 OpenTofu modules, region constraints (`me-central2`), and Kubernetes manifests prior to cloud provisioning.

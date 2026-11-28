@@ -466,3 +466,7 @@ patients.update، دون حذف نهائي. تفاصيل API وRLS في دليل
    - مواءمة سجل موانع الإطلاق إلى 20 مانعاً تشغيلياً وتنظيمياً وسريرياً محكماً ومربوطاً بمسؤوليات الاعتماد.
 
 تفاصيل الامتثال في [تقييم الانطباق التنظيمي](docs/phase-10-regulatory-applicability.md)، [تصنيف البرمجيات الطبية](docs/phase-10-product-classification.md)، [حوكمة القرارات السريرية](docs/phase-10-clinical-governance-gap-analysis.md)، [مصفوفة الخصوصية PDPL](docs/phase-10-privacy-compliance-matrix.md)، [التكامل والربط الصحي](docs/phase-10-interoperability-obligations.md)، و[سجل موانع الإطلاق](docs/phase-10-launch-blocker-register.md).
+
+### Phase 10: Regulatory Compliance & Cloud Staging Readiness
+- **Staging Preflight Checker:** `npm run staging:preflight` — Evaluates host toolchain, OpenTofu configuration, Kubernetes manifests, and database security invariants before cloud provisioning.
+- **Regulatory Baseline:** Documented in [docs/phase-10-regulatory-corrections.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-10-regulatory-corrections.md) and [docs/cloud-staging-readiness.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/cloud-staging-readiness.md).

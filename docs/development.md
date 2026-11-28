@@ -2024,3 +2024,6 @@ Run `npm run db:migrate`, `npm run db:migrate:test`, and `npm run db:grant` afte
 | `git diff --check` | Exit 0; clean whitespace across all tracked and modified files |
 | Infrastructure Verification | 8 OpenTofu modular IaC modules, 3 environment configurations, 12 Restricted Kubernetes manifests, and 7 connection pooling isolation tests passing |
 | Step 9.2 Verdict | Code and infrastructure implementation readiness: **READY FOR STEP 9.3**; Production clinical deployment: **NOT READY FOR PRODUCTION** (see [phase-9-step-9-2-acceptance.md](phase-9-step-9-2-acceptance.md)) |
+
+### Staging Deployment Preflight CLI
+- `npm run staging:preflight`: Automated preflight diagnostics for Google Cloud Dammam (`me-central2`) staging readiness.
