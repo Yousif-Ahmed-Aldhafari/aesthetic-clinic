@@ -1,0 +1,41 @@
+# Phase 10, Step 10.6: Regulatory & Compliance Test Matrix (30 Scenarios)
+**Test Suite Path:** `apps/api/test/phase-10-step-10-6-compliance.test.ts`  
+**Execution Command:** `node --test apps/api/dist-test/test/phase-10-step-10-6-compliance.test.js`  
+**Results:** 30 Passed / 0 Failed / 0 Skipped (100% Pass Rate)
+
+---
+
+## Complete Test Matrix
+
+| # | Test Scenario Title | Target Domain / Standard | Core Assertions & Security Controls | Code Location | Verdict |
+| :- | :--- | :--- | :--- | :--- | :- |
+| **01** | SaMD classification logic demarcates administrative functions from Class I / IIa CDS | SFDA MDS-G023 / IEC 62304 | Scheduling/billing classified as non-device; CDS modules classified as Class I or IIa SaMD | `test/phase-10-step-10-6-compliance.test.ts:32` | **PASS** |
+| **02** | CDS rule governance enforces dual-signoff anti-self-approval mandate | SFDA MDS-G023 / CBAHI QM.2 | Proposing author cannot approve their own rule; requires independent Medical Director sign-off | `test/phase-10-step-10-6-compliance.test.ts:58` | **PASS** |
+| **03** | Pediatric weight-based dosing rejects non-positive weights and caps at safe upper limit | SFDA MDS-G023 / CBAHI MM.7 | Non-positive/infinite weights throw error; doses exceeding max threshold capped | `test/phase-10-step-10-6-compliance.test.ts:88` | **PASS** |
+| **04** | Musculoskeletal examination red flags trigger urgent emergency alert | SFDA MDS-G023 / CBAHI CL.3 | Saddle anesthesia or bowel/bladder incontinence triggers same-day emergency referral | `test/phase-10-step-10-6-compliance.test.ts:114` | **PASS** |
+| **05** | Software vigilance reporting enforces SFDA 10-day serious incident disclosure timeline | SFDA MDS-G023 Article 21 | Critical incident computes exact 10-day SFDA deadline; report numbers immutable | `test/phase-10-step-10-6-compliance.test.ts:149` | **PASS** |
+| **06** | UBL 2.1 canonical invoice hash produces deterministic SHA-256 base64 digest | ZATCA Phase 2 / UBL 2.1 | Identical payload produces identical 32-byte Base64 SHA-256 digest | `test/phase-10-step-10-6-compliance.test.ts:241` | **PASS** |
+| **07** | ECDSA secp256k1 digital signature signs invoice hash and verifies with public key | ZATCA Phase 2 Cryptography | EC secp256k1 keypair signs hash; public key verifies successfully | `test/phase-10-step-10-6-compliance.test.ts:249` | **PASS** |
+| **08** | Single-bit flip in invoice payload invalidates digital signature verification | ZATCA Phase 2 Integrity | Modifying payable amount by 1 halala breaks signature verification | `test/phase-10-step-10-6-compliance.test.ts:259` | **PASS** |
+| **09** | 9-tag TLV structure correctly encodes seller, VAT, timestamp, totals, hash, signature, and stamp | ZATCA Phase 2 QR Code | Tags 1–9 encoded into Base64 TLV; decoded fields match invoice data | `test/phase-10-step-10-6-compliance.test.ts:272` | **PASS** |
+| **10** | Previous Invoice Hash (PIH) sequence verifies strictly monotonic ICV increment and hash chaining | ZATCA Phase 2 Audit Ledger | ICV sequence (n -> n+1) and PIH matching hash of invoice n verify valid | `test/phase-10-step-10-6-compliance.test.ts:287` | **PASS** |
+| **11** | PIH break or ICV non-sequential gap is detected and rejected as chaining discontinuity | ZATCA Phase 2 Audit Ledger | Non-sequential ICV (jump to 3) or mismatched PIH hash fails validation | `test/phase-10-step-10-6-compliance.test.ts:302` | **PASS** |
+| **12** | Error classifier separates transient network errors from terminal cryptographic rejections | ZATCA API Integration | HTTP 429/504 classified as transient (retryable); bad sig/dup ICV classified as terminal | `test/phase-10-step-10-6-compliance.test.ts:327` | **PASS** |
+| **13** | Saudi National ID and Iqama pass Luhn-10 verification | Saudi National Registry / Nphies | 10-digit IDs starting with 1 (citizens) or 2 (residents) with valid Luhn checksum pass | `test/phase-10-step-10-6-compliance.test.ts:351` | **PASS** |
+| **14** | Invalid checksum National ID / Iqama is rejected before Nphies bundle construction | Saudi National Registry / Nphies | Corrupt checksum digit or invalid prefix fails validation fail-closed | `test/phase-10-step-10-6-compliance.test.ts:366` | **PASS** |
+| **15** | Nphies Claim bundling formats FHIR R4 Claim and cryptographically sealed Provenance | Nphies FHIR R4 (CHI) | Valid claim generates FHIR R4 Claim resource and signed Provenance envelope | `test/phase-10-step-10-6-compliance.test.ts:378` | **PASS** |
+| **16** | Pre-authorization determination workflow returns PREAUTH_APPROVED in offline sandbox | Nphies FHIR R4 (CHI) | Pre-auth generates valid `preAuthRef` starting with `PA-KSA-` and approved amounts | `test/phase-10-step-10-6-compliance.test.ts:409` | **PASS** |
+| **17** | Total amount mismatch between claim header and line items fails validation fail-closed | Nphies Financial Rules | Header total (500 SAR) != line item sum (200 SAR) throws validation error | `test/phase-10-step-10-6-compliance.test.ts:433` | **PASS** |
+| **18** | Missing Saudi Health Council insurer payer code rejects claim bundling | Nphies Regulatory Registry | Empty payer code throws `MISSING_PAYER_CODE` error | `test/phase-10-step-10-6-compliance.test.ts:454` | **PASS** |
+| **19** | Patient eligibility checks valid Saudi mobile number (+9665 / 05) and 10-digit ID | Wasfaty E-Prescribing | Valid mobile and national ID pass Wasfaty eligibility check | `test/phase-10-step-10-6-compliance.test.ts:480` | **PASS** |
+| **20** | Invalid mobile number format fails Wasfaty dispensing eligibility | Wasfaty E-Prescribing | Landline (011...) rejected with `INVALID_MOBILE` error | `test/phase-10-step-10-6-compliance.test.ts:494` | **PASS** |
+| **21** | Wasfaty prescription dispatch produces FHIR MedicationRequest with SDC codes | Wasfaty E-Prescribing | Valid prescription produces FHIR MedicationRequest, SDC code, and OTP flag | `test/phase-10-step-10-6-compliance.test.ts:503` | **PASS** |
+| **22** | Missing SCFHS doctor license or ICD-10 diagnosis code fails prescription dispatch | Wasfaty E-Prescribing | Empty prescriber license fails validation fail-closed | `test/phase-10-step-10-6-compliance.test.ts:536` | **PASS** |
+| **23** | Inbound pharmacy dispensing webhook processes successfully; duplicate is rejected | Wasfaty Webhooks | First arrival records status; duplicate with identical idempotency key ignored | `test/phase-10-step-10-6-compliance.test.ts:566` | **PASS** |
+| **24** | Proprietary clinical questionnaire (ODI 2.0) access without license is rejected | Healthcare IP Governance | Unlicensed ODI 2.0 access throws `PROPRIETARY_INSTRUMENT_UNLICENSED` | `test/phase-10-step-10-6-compliance.test.ts:601` | **PASS** |
+| **25** | Registering verified instrument license unlocks ODI 2.0 calculation and gating | Healthcare IP Governance | Valid license key registration unlocks questionnaire access and scoring | `test/phase-10-step-10-6-compliance.test.ts:614` | **PASS** |
+| **26** | Terminology validator parses and normalizes standard ICD-10, LOINC, and WHO-ATC codes | Terminology Governance | Valid codes pass; invalid formats fail; dictionary references resolved | `test/phase-10-step-10-6-compliance.test.ts:627` | **PASS** |
+| **27** | WHO child growth chart lookup validates age boundary (0-60 months), gender, and metric | WHO Pediatric Standards | Age $> 60$ months or invalid gender rejected with boundary error | `test/phase-10-step-10-6-compliance.test.ts:648` | **PASS** |
+| **28** | Multi-tenant data segregation strictly isolates clinical encounters between distinct clinics | Saudi PDPL / Multi-Tenancy | Clinic A query returns 0 rows belonging to Clinic B | `test/phase-10-step-10-6-compliance.test.ts:662` | **PASS** |
+| **29** | Unprivileged runtime role is barred from deleting active legal hold and retention policies | Saudi PDPL / Legal Hold | Runtime app roles denied DELETE authority on `AuditLegalHold` | `test/phase-10-step-10-6-compliance.test.ts:681` | **PASS** |
+| **30** | Offline regulatory integration contracts execute without outbound network calls | Offline Sandbox Isolation | ZATCA, Nphies, and Wasfaty adapters execute in-process with zero network sockets | `test/phase-10-step-10-6-compliance.test.ts:698` | **PASS** |

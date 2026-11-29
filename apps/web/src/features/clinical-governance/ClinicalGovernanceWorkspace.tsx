@@ -529,24 +529,27 @@ export function ClinicalGovernanceWorkspace({ clinic, csrfToken, onAuthError }: 
               </div>
               <ul className="compliance-list">
                 <li>
+                  <strong>الهيئة العامة للغذاء والدواء (SFDA SaMD):</strong> تصنيف البرمجيات الطبية (Class I / IIa) وإعداد الملف التقني للبرمجيات كأجهزة طبية وفق MDS-G023 وMDS-G027 وMDS-G008.
+                </li>
+                <li>
                   <strong>وزارة الصحة (MOH):</strong> مطابقة سجلات الممارسين وتراخيص المنشأة ومعايير
                   التوثيق السريري الموحد.
                 </li>
                 <li>
-                  <strong>منصة نفيس (Seha / Nphies):</strong> محول متوافق مع معايير FHIR R4 للمطالبات
-                  والتفويضات الطبية والتقارير المخبرية.
+                  <strong>منصة نفيس (Seha / Nphies):</strong> 17 ملف تعريف FHIR R4 معتمد للمطالبات
+                  والتفويضات المسبقة، والتحقق من الهوية الوطنية والإقامة عبر خوارزمية Luhn-10.
                 </li>
                 <li>
                   <strong>وصفتي (Wasfaty):</strong> توافق نسق الوصفة الطبية الإلكترونية وصرف الأدوية
-                  الخارجي مع التحقق من الحساسية الدوائية.
+                  الخارجي مع التحقق من الحساسية الدوائية والبدائل الجنيسة.
                 </li>
                 <li>
-                  <strong>الفوترة الإلكترونية (ZATCA):</strong> الامتثال الكامل لمعايير الفوترة
-                  المرحلة الثانية والربط مع هيئة الزكاة والضريبة.
+                  <strong>الفوترة الإلكترونية (ZATCA Phase 2):</strong> امتثال كامل لنسق UBL 2.1 وتوليد
+                  رمز الاستجابة السريعة TLV (الحقول 1 إلى 9) وتتابع التجزئة PIH والربط غير المتصل.
                 </li>
                 <li>
-                  <strong>نظام حماية البيانات الشخصية (PDPL):</strong> عزل بيانات الهوية واستخدام
-                  التشفير وحفظ سجلات التدقيق غير القابلة للتعديل.
+                  <strong>نظام حماية البيانات الشخصية (PDPL):</strong> سيادة البيانات الصحية داخل المملكة،
+                  وعزل المستأجرين، ومنع الحذف أثناء الحجز القانوني.
                 </li>
               </ul>
             </div>
@@ -573,6 +576,48 @@ export function ClinicalGovernanceWorkspace({ clinic, csrfToken, onAuthError }: 
                   وتخزين السجلات السريرية بأمان داخل الدولة.
                 </li>
               </ul>
+            </div>
+          </div>
+
+          {/* Government Integrations & Terminology Licensing Readiness Cards */}
+          <div className="regulatory-readiness-panel" style={{ marginTop: '24px' }}>
+            <h4>جاهزية الربط الحكومي وحوكمة التراخيص السريرية (Offline Contracts & Terminology Gating)</h4>
+            <div className="readiness-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginTop: '12px' }}>
+              <div className="gov-card" style={{ borderRight: '4px solid #10b981' }}>
+                <h5>هيئة الزكاة والضريبة والجمارك (ZATCA Phase 2)</h5>
+                <p>نسق UBL 2.1 الموحد، توقيع ECDSA secp256k1، ورمز TLV ذو 9 حقول، وتتابع PIH.</p>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+                  <span className="badge badge-success">مكتمل تقنيًا (Offline Ready)</span>
+                  <span className="badge badge-neutral">وضع عدم الاتصال</span>
+                </div>
+              </div>
+
+              <div className="gov-card" style={{ borderRight: '4px solid #3b82f6' }}>
+                <h5>منصة نفيس للتأمين الصحي (Nphies FHIR R4)</h5>
+                <p>17 ملف تعريف سريري ومالي، تحقق رقم الهوية الوطنية/الإقامة (Luhn-10)، وإجراءات التفويض المسبق.</p>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+                  <span className="badge badge-success">17 ملف تعريف FHIR R4</span>
+                  <span className="badge badge-neutral">عقود معتمدة محليًا</span>
+                </div>
+              </div>
+
+              <div className="gov-card" style={{ borderRight: '4px solid #8b5cf6' }}>
+                <h5>وصفتي للصرف الصيدلاني (Wasfaty e-Prescribing)</h5>
+                <p>التحقق من أهلية المريض ورقم الجوال، ومطابقة الترميز الدوائي السعودي (SDC)، وإشعارات الصرف.</p>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+                  <span className="badge badge-success">محول وصفتي جاهز</span>
+                  <span className="badge badge-neutral">تتبع الاستجابة غير المتكرر</span>
+                </div>
+              </div>
+
+              <div className="gov-card" style={{ borderRight: '4px solid #f59e0b' }}>
+                <h5>حوكمة وتراخيص الاستبيانات السريرية (Instrument Gating)</h5>
+                <p>حجب الاستبيانات التجارية غير المرخصة (ODI 2.0, QuickDASH, Lysholm) افتراضيًا لحماية الملكية الفكرية.</p>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+                  <span className="badge badge-warning">حجب تلقائي Fail-Closed</span>
+                  <span className="badge badge-neutral">تحقق دقيق من التراخيص</span>
+                </div>
+              </div>
             </div>
           </div>
         </section>

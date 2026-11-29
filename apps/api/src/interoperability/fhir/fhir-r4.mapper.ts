@@ -26,6 +26,17 @@ import {
   FhirDiagnosticReport,
   FhirDocumentReference,
   FhirConsent,
+  FhirOrganization,
+  FhirLocation,
+  FhirMedication,
+  FhirProcedure,
+  FhirCoverage,
+  FhirClaim,
+  FhirClaimResponse,
+  FhirPaymentReconciliation,
+  FhirProvenance,
+  FhirBundle,
+  FhirResourceBase,
 } from './fhir-r4.types.js';
 
 export class FhirR4Mapper {
@@ -724,6 +735,437 @@ export class FhirR4Mapper {
       provision: {
         type: 'permit',
       },
+    };
+  }
+
+  /**
+   * 13. Map Clinic to FHIR R4 Organization
+   */
+  static toFhirOrganization(clinic: {
+    id: string;
+    legalName: string;
+    displayName: string;
+    vatNumber?: string | null;
+    phone?: string | null;
+    city?: string | null;
+    countryCode?: string;
+  }): FhirOrganization {
+    return {
+      resourceType: 'Organization',
+      id: clinic.id,
+      meta: {
+        profile: ['http://hl7.org/fhir/StructureDefinition/Organization'],
+      },
+      active: true,
+      name: clinic.displayName || clinic.legalName,
+      type: [
+        {
+          coding: [
+            {
+              system: 'http://terminology.hl7.org/CodeSystem/organization-type',
+              code: 'prov',
+              display: 'Healthcare Provider',
+            },
+          ],
+        },
+      ],
+      identifier: clinic.vatNumber
+        ? [
+            {
+              system: 'urn:zatca:vat-number',
+              value: clinic.vatNumber,
+            },
+          ]
+        : undefined,
+      telecom: clinic.phone
+        ? [
+            {
+              system: 'phone',
+              value: clinic.phone,
+            },
+          ]
+        : undefined,
+      address: [
+        {
+          city: clinic.city || 'Riyadh',
+          country: clinic.countryCode || 'SA',
+        },
+      ],
+    };
+  }
+
+  /**
+   * 14. Map Branch to FHIR R4 Location
+   */
+  static toFhirLocation(branch: {
+    id: string;
+    clinicId: string;
+    name: string;
+    address?: string | null;
+    phone?: string | null;
+  }): FhirLocation {
+    return {
+      resourceType: 'Location',
+      id: branch.id,
+      status: 'active',
+      name: branch.name,
+      mode: 'instance',
+      telecom: branch.phone ? [{ system: 'phone', value: branch.phone }] : undefined,
+      managingOrganization: {
+        reference: `Organization/${branch.clinicId}`,
+      },
+    };
+  }
+
+  /**
+   * 15. Map Medication Product to FHIR R4 Medication
+   */
+  static toFhirMedication(med: {
+    id: string;
+    code: string;
+    name: string;
+    system?: string;
+    form?: string;
+  }): FhirMedication {
+    return {
+      resourceType: 'Medication',
+      id: med.id,
+      status: 'active',
+      code: {
+        coding: [
+          {
+            system: med.system || 'urn:sfda:drug-code',
+            code: med.code,
+            display: med.name,
+          },
+        ],
+        text: med.name,
+      },
+      form: med.form
+        ? {
+            coding: [
+              {
+                system: 'http://standardterms.edqm.eu',
+                code: med.form,
+                display: med.form,
+              },
+            ],
+          }
+        : undefined,
+    };
+  }
+
+  /**
+   * 16. Map Clinical Procedure / Aesthetic Execution to FHIR R4 Procedure
+   */
+  static toFhirProcedure(proc: {
+    id: string;
+    clinicId: string;
+    patientId: string;
+    clinicianMembershipId: string;
+    procedureCode: string;
+    procedureName: string;
+    status: 'COMPLETED' | 'PERFORMED' | 'DRAFT' | 'CANCELLED';
+    performedAt: Date | string;
+    bodySite?: string | null;
+  }): FhirProcedure {
+    const fhirStatus = proc.status === 'COMPLETED' || proc.status === 'PERFORMED' ? 'completed' : 'in-progress';
+    return {
+      resourceType: 'Procedure',
+      id: proc.id,
+      status: fhirStatus,
+      code: {
+        coding: [
+          {
+            system: 'urn:lamssa:procedure-catalog',
+            code: proc.procedureCode,
+            display: proc.procedureName,
+          },
+        ],
+        text: proc.procedureName,
+      },
+      subject: {
+        reference: `Patient/${proc.patientId}`,
+      },
+      performedDateTime: proc.performedAt instanceof Date ? proc.performedAt.toISOString() : String(proc.performedAt),
+      performer: [
+        {
+          actor: {
+            reference: `PractitionerRole/${proc.clinicianMembershipId}`,
+          },
+        },
+      ],
+      bodySite: proc.bodySite
+        ? [
+            {
+              coding: [
+                {
+                  system: 'http://snomed.info/sct',
+                  code: '39937001',
+                  display: proc.bodySite,
+                },
+              ],
+              text: proc.bodySite,
+            },
+          ]
+        : undefined,
+    };
+  }
+
+  /**
+   * 17. Map Insurance Policy to FHIR R4 Coverage (Nphies)
+   */
+  static toFhirCoverage(cov: {
+    id: string;
+    clinicId: string;
+    patientId: string;
+    policyNumber: string;
+    memberId: string;
+    payerName: string;
+    payerCode: string;
+    networkClass?: string;
+    validUntil?: Date | string | null;
+  }): FhirCoverage {
+    return {
+      resourceType: 'Coverage',
+      id: cov.id,
+      status: 'active',
+      subscriberId: cov.memberId,
+      beneficiary: {
+        reference: `Patient/${cov.patientId}`,
+      },
+      payor: [
+        {
+          identifier: {
+            system: 'urn:nphies:payer-id',
+            value: cov.payerCode,
+          },
+          display: cov.payerName,
+        },
+      ],
+      class: cov.networkClass
+        ? [
+            {
+              type: {
+                coding: [
+                  {
+                    system: 'http://terminology.hl7.org/CodeSystem/coverage-class',
+                    code: 'plan',
+                  },
+                ],
+              },
+              value: cov.networkClass,
+              name: `Network ${cov.networkClass}`,
+            },
+          ]
+        : undefined,
+    };
+  }
+
+  /**
+   * 18. Map Invoice / Treatment to FHIR R4 Claim (Nphies Financial Claim)
+   */
+  static toFhirClaim(claim: {
+    id: string;
+    clinicId: string;
+    patientId: string;
+    clinicianMembershipId: string;
+    coverageId: string;
+    use: 'claim' | 'preauthorization';
+    createdAt: Date | string;
+    totalAmountMinor: number;
+    items: Array<{
+      sequence: number;
+      serviceCode: string;
+      serviceName: string;
+      netMinor: number;
+    }>;
+  }): FhirClaim {
+    return {
+      resourceType: 'Claim',
+      id: claim.id,
+      status: 'active',
+      type: {
+        coding: [
+          {
+            system: 'http://terminology.hl7.org/CodeSystem/claim-type',
+            code: 'institutional',
+          },
+        ],
+      },
+      use: claim.use,
+      patient: {
+        reference: `Patient/${claim.patientId}`,
+      },
+      created: claim.createdAt instanceof Date ? claim.createdAt.toISOString() : String(claim.createdAt),
+      insurer: {
+        reference: `Coverage/${claim.coverageId}`,
+      },
+      provider: {
+        reference: `Organization/${claim.clinicId}`,
+      },
+      insurance: [
+        {
+          sequence: 1,
+          focal: true,
+          coverage: {
+            reference: `Coverage/${claim.coverageId}`,
+          },
+        },
+      ],
+      item: claim.items.map((it) => ({
+        sequence: it.sequence,
+        productOrService: {
+          coding: [
+            {
+              system: 'urn:nphies:service-code',
+              code: it.serviceCode,
+              display: it.serviceName,
+            },
+          ],
+        },
+        net: {
+          value: it.netMinor / 100,
+          currency: 'SAR',
+        },
+      })),
+      total: {
+        value: claim.totalAmountMinor / 100,
+        currency: 'SAR',
+      },
+    };
+  }
+
+  /**
+   * 19. Map Adjudication to FHIR R4 ClaimResponse
+   */
+  static toFhirClaimResponse(resp: {
+    id: string;
+    claimId: string;
+    patientId: string;
+    outcome: 'complete' | 'queued' | 'error' | 'partial';
+    disposition: string;
+    preAuthRef?: string | null;
+    totalApprovedMinor: number;
+  }): FhirClaimResponse {
+    return {
+      resourceType: 'ClaimResponse',
+      id: resp.id,
+      status: 'active',
+      type: {
+        coding: [{ system: 'http://terminology.hl7.org/CodeSystem/claim-type', code: 'institutional' }],
+      },
+      use: 'claim',
+      patient: { reference: `Patient/${resp.patientId}` },
+      created: new Date().toISOString(),
+      insurer: { identifier: { system: 'urn:nphies:payer-id', value: 'INS-KSA-01' }, display: 'National Health Insurer' },
+      request: { reference: `Claim/${resp.claimId}` },
+      outcome: resp.outcome,
+      disposition: resp.disposition,
+      preAuthRef: resp.preAuthRef || undefined,
+      total: [
+        {
+          category: {
+            coding: [{ system: 'http://terminology.hl7.org/CodeSystem/adjudication', code: 'benefit' }],
+          },
+          amount: { value: resp.totalApprovedMinor / 100, currency: 'SAR' },
+        },
+      ],
+    };
+  }
+
+  /**
+   * 20. Map Settlement to FHIR R4 PaymentReconciliation
+   */
+  static toFhirPaymentReconciliation(settlement: {
+    id: string;
+    settlementNumber: string;
+    amountMinor: number;
+    paymentDate: Date | string;
+  }): FhirPaymentReconciliation {
+    return {
+      resourceType: 'PaymentReconciliation',
+      id: settlement.id,
+      status: 'active',
+      created: new Date().toISOString(),
+      paymentDate: settlement.paymentDate instanceof Date ? settlement.paymentDate.toISOString().split('T')[0] : String(settlement.paymentDate).split('T')[0],
+      paymentAmount: { value: settlement.amountMinor / 100, currency: 'SAR' },
+      paymentIdentifier: { system: 'urn:lamssa:settlement-number', value: settlement.settlementNumber },
+    };
+  }
+
+  /**
+   * 21. Map Audit Stamp to FHIR R4 Provenance
+   */
+  static toFhirProvenance(prov: {
+    targetResource: string;
+    targetId: string;
+    recordedAt: Date | string;
+    actorMembershipId: string;
+    action: string;
+    signatureData?: string;
+  }): FhirProvenance {
+    return {
+      resourceType: 'Provenance',
+      target: [{ reference: `${prov.targetResource}/${prov.targetId}` }],
+      recorded: prov.recordedAt instanceof Date ? prov.recordedAt.toISOString() : String(prov.recordedAt),
+      activity: {
+        coding: [
+          {
+            system: 'http://terminology.hl7.org/CodeSystem/v3-DataOperation',
+            code: prov.action,
+          },
+        ],
+      },
+      agent: [
+        {
+          who: {
+            reference: `PractitionerRole/${prov.actorMembershipId}`,
+          },
+        },
+      ],
+      signature: prov.signatureData
+        ? [
+            {
+              type: [
+                {
+                  coding: [
+                    {
+                      system: 'urn:iso-astm:E1762-95:2013',
+                      code: '1.2.840.10065.1.12.1.1',
+                      display: 'Author Signature',
+                    },
+                  ],
+                },
+              ],
+              when: new Date().toISOString(),
+              who: { reference: `PractitionerRole/${prov.actorMembershipId}` },
+              sigFormat: 'application/pkcs7-signature',
+              data: prov.signatureData,
+            },
+          ]
+        : undefined,
+    };
+  }
+
+  /**
+   * 22. Wrap Resources into FHIR R4 Bundle
+   */
+  static toFhirBundle(bundle: {
+    id: string;
+    type: 'document' | 'message' | 'transaction' | 'collection';
+    resources: Array<FhirResourceBase>;
+  }): FhirBundle {
+    return {
+      resourceType: 'Bundle',
+      id: bundle.id,
+      type: bundle.type,
+      timestamp: new Date().toISOString(),
+      total: bundle.resources.length,
+      entry: bundle.resources.map((r) => ({
+        fullUrl: `urn:uuid:${r.id}`,
+        resource: r as any,
+      })),
     };
   }
 }

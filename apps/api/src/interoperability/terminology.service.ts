@@ -1,4 +1,15 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
+
+export type ClinicalInstrument = 'ODI_2_0' | 'QUICKDASH' | 'LYSHOLM';
+
+export interface InstrumentLicenseStatus {
+  instrument: ClinicalInstrument;
+  instrumentName: string;
+  isLicensed: boolean;
+  licenseKey?: string;
+  licensor: string;
+  licensingTerms: string;
+}
 
 export interface TerminologyValidationResult {
   system: string;
@@ -15,6 +26,10 @@ export class TerminologyService {
   private static readonly ICD10_REGEX = /^[A-Z][0-9]{2}(\.[0-9]{1,4})?$/;
   private static readonly LOINC_REGEX = /^[0-9]{3,5}-[0-9]$/;
   private static readonly ATC_REGEX = /^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$/;
+  private static readonly SDC_REGEX = /^SDC-[0-9]{6,10}$/;
+
+  // Clinic instrument license registry (in-memory cache for fast gating, defaults fail-closed)
+  private static readonly clinicLicenses = new Map<string, Set<ClinicalInstrument>>();
 
   /**
    * Validates a clinical terminology code against standard syntax rules.
@@ -112,5 +127,110 @@ export class TerminologyService {
       BMI: { code: '39156-5', display: 'Body mass index', unit: 'kg/m2' },
     };
     return references[observationType] || null;
+  }
+
+  /**
+   * Evaluates the commercial licensing status of a proprietary clinical questionnaire
+   */
+  checkInstrumentLicense(clinicId: string, instrument: ClinicalInstrument): InstrumentLicenseStatus {
+    const licenses = TerminologyService.clinicLicenses.get(clinicId);
+    const isLicensed = licenses ? licenses.has(instrument) : false;
+
+    const instrumentMeta: Record<
+      ClinicalInstrument,
+      { name: string; licensor: string; terms: string }
+    > = {
+      ODI_2_0: {
+        name: 'Oswestry Disability Index 2.0 (ODI)',
+        licensor: 'MAPI Research Trust / Jeremy Fairbank',
+        terms: 'Requires commercial clinical trial or healthcare provider software license from MAPI Research Trust.',
+      },
+      QUICKDASH: {
+        name: 'QuickDASH Outcome Measure',
+        licensor: 'Institute for Work & Health (IWH)',
+        terms: 'Free for individual paper clinical use; electronic integration into clinical software requires formal distribution license from IWH.',
+      },
+      LYSHOLM: {
+        name: 'Lysholm Knee Scoring Scale',
+        licensor: 'American Journal of Sports Medicine / Tegner & Lysholm',
+        terms: 'Requires attribution; clinical software calculation engine requires verified validated implementation verification.',
+      },
+    };
+
+    const meta = instrumentMeta[instrument];
+    return {
+      instrument,
+      instrumentName: meta.name,
+      isLicensed,
+      licensor: meta.licensor,
+      licensingTerms: meta.terms,
+    };
+  }
+
+  /**
+   * Enforces feature gating for proprietary clinical instruments (fails closed)
+   */
+  assertInstrumentAuthorized(clinicId: string, instrument: ClinicalInstrument): void {
+    const status = this.checkInstrumentLicense(clinicId, instrument);
+    if (!status.isLicensed) {
+      throw new ForbiddenException(
+        `PROPRIETARY_INSTRUMENT_UNLICENSED: The clinical questionnaire "${status.instrumentName}" is not licensed for this clinic. Licensing required from ${status.licensor}.`
+      );
+    }
+  }
+
+  /**
+   * Registers a verified license for a clinic (for administrative activation or testing)
+   */
+  registerInstrumentLicense(clinicId: string, instrument: ClinicalInstrument, licenseKey: string): void {
+    if (!licenseKey || licenseKey.length < 8) {
+      throw new BadRequestException('License key must be at least 8 characters long');
+    }
+    let clinicSet = TerminologyService.clinicLicenses.get(clinicId);
+    if (!clinicSet) {
+      clinicSet = new Set<ClinicalInstrument>();
+      TerminologyService.clinicLicenses.set(clinicId, clinicSet);
+    }
+    clinicSet.add(instrument);
+  }
+
+  /**
+   * Clears license cache (for testing isolation)
+   */
+  static resetLicenses(): void {
+    TerminologyService.clinicLicenses.clear();
+  }
+
+  /**
+   * Validates parameters for WHO Child Growth Standard lookups
+   */
+  validateWhoGrowthLookup(
+    ageMonths: number,
+    gender: 'MALE' | 'FEMALE',
+    metric: 'WEIGHT' | 'HEIGHT' | 'BMI'
+  ): { isValid: boolean; error?: string } {
+    if (typeof ageMonths !== 'number' || ageMonths < 0 || ageMonths > 60) {
+      return { isValid: false, error: 'WHO Child Growth Standards cover ages 0 to 60 months (0-5 years)' };
+    }
+    if (!['MALE', 'FEMALE'].includes(gender)) {
+      return { isValid: false, error: 'Gender must be MALE or FEMALE for WHO growth curves' };
+    }
+    if (!['WEIGHT', 'HEIGHT', 'BMI'].includes(metric)) {
+      return { isValid: false, error: 'Metric must be WEIGHT, HEIGHT, or BMI' };
+    }
+    return { isValid: true };
+  }
+
+  /**
+   * Validates Saudi Drug Code (SDC) syntax
+   */
+  validateSaudiDrugCode(sdc: string): { isValid: boolean; code: string; system: string } {
+    const clean = sdc.trim().toUpperCase();
+    const isValid = TerminologyService.SDC_REGEX.test(clean) || /^[0-9]{8,12}$/.test(clean);
+    return {
+      isValid,
+      code: clean,
+      system: 'urn:sfda:drug-code',
+    };
   }
 }
