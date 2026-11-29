@@ -13,6 +13,7 @@ import { PagerDutyNotificationAdapter } from './notification/pagerduty-notificat
 import { OpsGenieNotificationAdapter } from './notification/opsgenie-notification-adapter.js';
 import { TelemetryService } from './telemetry.service.js';
 import { IncidentResponseService } from './incident-response.service.js';
+import { ClinicalSafetyTelemetryService } from './clinical-safety-telemetry.service.js';
 
 @Global()
 @Module({
@@ -31,6 +32,7 @@ import { IncidentResponseService } from './incident-response.service.js';
     OpsGenieNotificationAdapter,
     TelemetryService,
     IncidentResponseService,
+    ClinicalSafetyTelemetryService,
   ],
   exports: [
     StructuredLoggerService,
@@ -45,6 +47,7 @@ import { IncidentResponseService } from './incident-response.service.js';
     OpsGenieNotificationAdapter,
     TelemetryService,
     IncidentResponseService,
+    ClinicalSafetyTelemetryService,
   ],
 })
 export class ObservabilityModule implements NestModule {

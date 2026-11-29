@@ -73,3 +73,6 @@ flowchart TD
 ### 3.3 Synthetic Data Governance
 - Production database dumps or backups must **never be copied to staging or development**.
 - Staging load tests and DR drills run strictly with synthetically generated patient records and simulated medical consultations.
+
+## Environment Validation Preflight
+Verify staging and production environment boundary isolation using `npm run staging:preflight`. Confirms zero cross-environment resource referencing and strict Workload Identity bindings.

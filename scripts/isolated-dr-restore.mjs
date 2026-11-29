@@ -171,8 +171,8 @@ export async function runIsolatedDisasterRecoveryRestore(options = {}) {
       SELECT COUNT(*) as count FROM "_prisma_migrations" WHERE "rolled_back_at" IS NULL
     `);
     const migrationCount = parseInt(migRows[0].count, 10);
-    if (migrationCount < 47) {
-      throw new Error(`[Isolated DR Error] Incomplete migration state: expected >= 47 migrations, found ${migrationCount}`);
+    if (migrationCount < 48) {
+      throw new Error(`[Isolated DR Error] Incomplete migration state: expected >= 48 migrations, found ${migrationCount}`);
     }
 
     // B. Verify RLS tables operational

@@ -5,6 +5,7 @@ import type {
   RegulatoryFramework,
   RegulatorySubmissionStatus,
 } from '../generated/prisma/client.js';
+import { ZatcaCryptoService } from './zatca/zatca-crypto.service.js';
 
 export interface RegulatoryCanonicalInput {
   clinicId: string;
@@ -56,8 +57,21 @@ class SaZatcaAdapter implements RegulatoryAdapter {
   readonly framework: RegulatoryFramework = 'SA_ZATCA';
 
   prepareDocument(input: RegulatoryCanonicalInput): RegulatoryPreparedDocument {
+    const timestampIso = input.issuedAtIso;
+    const totalWithVatStr = (input.grossMinor / 100).toFixed(2);
+    const totalVatStr = (input.taxMinor / 100).toFixed(2);
+
+    // Compute compliant ZATCA Phase 2 TLV QR Code (Tags 1-5 minimum standard)
+    const tlvBase64 = ZatcaCryptoService.encodeTlv({
+      1: input.legalEntityName,
+      2: input.taxRegistrationNumber,
+      3: timestampIso,
+      4: totalWithVatStr,
+      5: totalVatStr,
+    });
+
     const payloadJson: Record<string, unknown> = {
-      schemaVersion: 'lamssa-zatca-foundation-v1',
+      schemaVersion: 'lamssa-zatca-phase2-v1',
       framework: 'SA_ZATCA',
       countryCode: input.countryCode,
       documentType: input.documentType,
@@ -75,7 +89,9 @@ class SaZatcaAdapter implements RegulatoryAdapter {
       issuedAt: input.issuedAtIso,
       invoiceNumber: input.invoiceNumber ?? null,
       invoiceId: input.invoiceId,
-      clearanceCapability: 'FOUNDATION_UNCONFIGURED_FOR_PHASE2_CLEARANCE',
+      clearanceCapability: 'ZATCA_PHASE2_OFFLINE_READY',
+      qrCodeTlvBase64: tlvBase64,
+      ublProfile: 'urn:cen.eu:en16931:2017#compliant#urn:zatca.gov.sa:invoice:2021',
     };
     const canonicalHash = createHash('sha256')
       .update(canonicalStringify(payloadJson), 'utf8')

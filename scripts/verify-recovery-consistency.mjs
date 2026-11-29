@@ -103,22 +103,23 @@ export async function verifyRecoveryConsistency(options = {}) {
 
   // 2. Verify clinical assets checksum if present
   const assetArchiveFile = manifest.assets?.archiveFile;
-  if (assetArchiveFile && manifest.assets.sha256) {
+  const assetExpectedSha = manifest.assets?.sha256 || manifest.assets?.ciphertextSha256;
+  if (assetArchiveFile && assetExpectedSha) {
     const assetPath = resolve(manifestDir, assetArchiveFile);
     if (!existsSync(assetPath)) {
       issues.push(`Asset archive file missing on disk: ${assetPath}`);
     } else {
       const actualSha256 = computeFileSha256(assetPath);
-      if (actualSha256 !== manifest.assets.sha256) {
-        issues.push(`Asset archive SHA-256 mismatch: expected ${manifest.assets.sha256}, calculated ${actualSha256}`);
+      if (actualSha256 !== assetExpectedSha) {
+        issues.push(`Asset archive SHA-256 mismatch: expected ${assetExpectedSha}, calculated ${actualSha256}`);
       }
     }
   }
 
   // 3. Verify migration completeness
   const migrationCount = manifest.database?.migrationCount || 0;
-  if (migrationCount < 47) {
-    issues.push(`Manifest migration count (${migrationCount}) is less than required minimum (47)`);
+  if (migrationCount < 48) {
+    issues.push(`Manifest migration count (${migrationCount}) is less than required minimum (48)`);
   }
 
   const isValid = issues.length === 0;

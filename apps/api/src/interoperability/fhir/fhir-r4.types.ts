@@ -53,6 +53,18 @@ export interface FhirContactPoint {
   rank?: number;
 }
 
+export interface FhirAddress {
+  use?: 'home' | 'work' | 'temp' | 'old' | 'billing';
+  type?: 'postal' | 'physical' | 'both';
+  text?: string;
+  line?: string[];
+  city?: string;
+  district?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+}
+
 export interface FhirQuantity {
   value?: number;
   comparator?: '<' | '<=' | '>=' | '>';
@@ -289,5 +301,206 @@ export interface FhirConsent extends FhirResourceBase {
   provision?: {
     type?: 'deny' | 'permit';
     period?: FhirPeriod;
+  };
+}
+
+// 13. Organization (Healthcare Provider / Clinic)
+export interface FhirOrganization extends FhirResourceBase {
+  resourceType: 'Organization';
+  identifier?: FhirIdentifier[];
+  active?: boolean;
+  type?: FhirCodeableConcept[];
+  name: string;
+  telecom?: FhirContactPoint[];
+  address?: FhirAddress[];
+}
+
+// 14. Location (Branch / Clinic Facility)
+export interface FhirLocation extends FhirResourceBase {
+  resourceType: 'Location';
+  identifier?: FhirIdentifier[];
+  status?: 'active' | 'suspended' | 'inactive';
+  name: string;
+  description?: string;
+  mode?: 'instance' | 'kind';
+  type?: FhirCodeableConcept[];
+  telecom?: FhirContactPoint[];
+  address?: FhirAddress;
+  managingOrganization?: FhirReference;
+}
+
+// 15. Medication
+export interface FhirMedication extends FhirResourceBase {
+  resourceType: 'Medication';
+  identifier?: FhirIdentifier[];
+  code?: FhirCodeableConcept;
+  status?: 'active' | 'inactive' | 'entered-in-error';
+  form?: FhirCodeableConcept;
+  amount?: { numerator?: FhirQuantity; denominator?: FhirQuantity };
+}
+
+// 16. Procedure (Aesthetic, Dental, Surgical, Physiotherapy)
+export interface FhirProcedure extends FhirResourceBase {
+  resourceType: 'Procedure';
+  identifier?: FhirIdentifier[];
+  status: 'preparation' | 'in-progress' | 'not-done' | 'on-hold' | 'stopped' | 'completed' | 'entered-in-error' | 'unknown';
+  category?: FhirCodeableConcept;
+  code?: FhirCodeableConcept;
+  subject: FhirReference;
+  encounter?: FhirReference;
+  performedDateTime?: string;
+  performer?: Array<{
+    actor: FhirReference;
+    role?: FhirCodeableConcept;
+  }>;
+  bodySite?: FhirCodeableConcept[];
+  outcome?: FhirCodeableConcept;
+}
+
+// 17. Coverage (Health Insurance Policy - Nphies)
+export interface FhirCoverage extends FhirResourceBase {
+  resourceType: 'Coverage';
+  identifier?: FhirIdentifier[];
+  status: 'active' | 'cancelled' | 'draft' | 'entered-in-error';
+  type?: FhirCodeableConcept;
+  policyHolder?: FhirReference;
+  subscriber?: FhirReference;
+  subscriberId?: string;
+  beneficiary: FhirReference;
+  dependent?: string;
+  relationship?: FhirCodeableConcept;
+  period?: FhirPeriod;
+  payor: FhirReference[];
+  class?: Array<{
+    type: FhirCodeableConcept;
+    value: string;
+    name?: string;
+  }>;
+}
+
+// 18. Claim (Nphies Financial & Prior-Authorization Claim)
+export interface FhirClaim extends FhirResourceBase {
+  resourceType: 'Claim';
+  identifier?: FhirIdentifier[];
+  status: 'active' | 'cancelled' | 'draft' | 'entered-in-error';
+  type: FhirCodeableConcept;
+  subType?: FhirCodeableConcept;
+  use: 'claim' | 'preauthorization' | 'predetermination';
+  patient: FhirReference;
+  billablePeriod?: FhirPeriod;
+  created: string;
+  enterer?: FhirReference;
+  insurer: FhirReference;
+  provider: FhirReference;
+  priority?: FhirCodeableConcept;
+  prescription?: FhirReference;
+  insurance: Array<{
+    sequence: number;
+    focal: boolean;
+    coverage: FhirReference;
+    preAuthRef?: string[];
+  }>;
+  item: Array<{
+    sequence: number;
+    careTeamSequence?: number[];
+    diagnosisSequence?: number[];
+    productOrService: FhirCodeableConcept;
+    servicedDate?: string;
+    quantity?: FhirQuantity;
+    unitPrice?: { value: number; currency: string };
+    net?: { value: number; currency: string };
+  }>;
+  total?: { value: number; currency: string };
+}
+
+// 19. ClaimResponse (Nphies Adjudication Outcome)
+export interface FhirClaimResponse extends FhirResourceBase {
+  resourceType: 'ClaimResponse';
+  identifier?: FhirIdentifier[];
+  status: 'active' | 'cancelled' | 'draft' | 'entered-in-error';
+  type: FhirCodeableConcept;
+  use: 'claim' | 'preauthorization' | 'predetermination';
+  patient: FhirReference;
+  created: string;
+  insurer: FhirReference;
+  request?: FhirReference;
+  outcome: 'queued' | 'complete' | 'error' | 'partial';
+  disposition?: string;
+  preAuthRef?: string;
+  item?: Array<{
+    itemSequence: number;
+    adjudication: Array<{
+      category: FhirCodeableConcept;
+      amount?: { value: number; currency: string };
+    }>;
+  }>;
+  total?: Array<{
+    category: FhirCodeableConcept;
+    amount: { value: number; currency: string };
+  }>;
+}
+
+// 20. PaymentReconciliation
+export interface FhirPaymentReconciliation extends FhirResourceBase {
+  resourceType: 'PaymentReconciliation';
+  identifier?: FhirIdentifier[];
+  status: 'active' | 'cancelled' | 'draft' | 'entered-in-error';
+  period?: FhirPeriod;
+  created: string;
+  paymentIssuer?: FhirReference;
+  request?: FhirReference;
+  outcome?: 'queued' | 'complete' | 'error' | 'partial';
+  disposition?: string;
+  paymentDate: string;
+  paymentAmount: { value: number; currency: string };
+  paymentIdentifier?: FhirIdentifier;
+  detail?: Array<{
+    identifier?: FhirIdentifier;
+    type: FhirCodeableConcept;
+    request?: FhirReference;
+    amount?: { value: number; currency: string };
+  }>;
+}
+
+// 21. Provenance (Cryptographic Signature & Audit Stamp)
+export interface FhirProvenance extends FhirResourceBase {
+  resourceType: 'Provenance';
+  target: FhirReference[];
+  recorded: string;
+  reason?: FhirCodeableConcept[];
+  activity?: FhirCodeableConcept;
+  agent: Array<{
+    type?: FhirCodeableConcept;
+    role?: FhirCodeableConcept[];
+    who: FhirReference;
+    onBehalfOf?: FhirReference;
+  }>;
+  signature?: Array<{
+    type: FhirCodeableConcept[];
+    when: string;
+    who: FhirReference;
+    sigFormat: string;
+    data: string;
+  }>;
+}
+
+// 22. Bundle (Nphies Document & Message Bundles)
+export interface FhirBundleEntry {
+  fullUrl?: string;
+  resource: FhirResourceBase;
+}
+
+export interface FhirBundle extends FhirResourceBase {
+  resourceType: 'Bundle';
+  identifier?: FhirIdentifier;
+  type: 'document' | 'message' | 'transaction' | 'transaction-response' | 'batch' | 'batch-response' | 'history' | 'searchset' | 'collection';
+  timestamp?: string;
+  total?: number;
+  entry?: FhirBundleEntry[];
+  signature?: {
+    type: FhirCodeableConcept[];
+    when: string;
+    who: FhirReference;
+    data: string;
   };
 }

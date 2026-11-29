@@ -254,6 +254,9 @@ model Clinic {
   auditArchiveCheckpoints AuditArchiveCheckpoint[]
   auditLegalHolds AuditLegalHold[]
   auditRetentionPolicies AuditRetentionPolicy[]
+  clinicalRuleGovernances ClinicalRuleGovernance[]
+  clinicalOrderOverrides ClinicalOrderExceptionOverride[]
+  softwareVigilanceReports SoftwareVigilanceReport[]
 
   @@index([status, createdAt])
 }
@@ -561,6 +564,12 @@ model ClinicMembership {
   referredPtEpisodes PhysiotherapyRehabilitationEpisode[] @relation("PhysiotherapyEpisodeReferringClinician")
   managedPtEpisodes PhysiotherapyRehabilitationEpisode[] @relation("PhysiotherapyEpisodeTherapist")
   conductedPtSessions PhysiotherapySessionRecord[] @relation("PhysiotherapySessionTherapist")
+  rulesReviewed ClinicalRuleGovernance[] @relation("RuleReviewedBy")
+  rulesApproved ClinicalRuleGovernance[] @relation("RuleApprovedBy")
+  rulesSuspended ClinicalRuleGovernance[] @relation("RuleSuspendedBy")
+  orderOverridesCreated ClinicalOrderExceptionOverride[] @relation("OverrideDoctor")
+  vigilanceReportsReviewed SoftwareVigilanceReport[] @relation("VigilanceReviewedBy")
+  vigilanceReportsApproved SoftwareVigilanceReport[] @relation("VigilanceApprovedBy")
 
   // One current role per user/clinic; the same user can join many clinics.
   @@unique([clinicId, userId])
@@ -741,6 +750,7 @@ model Patient {
   jointRangeOfMotionRecords JointRangeOfMotionRecord[]
   physiotherapyRehabilitationEpisodes PhysiotherapyRehabilitationEpisode[]
   physiotherapySessionRecords PhysiotherapySessionRecord[]
+  clinicalOrderOverrides ClinicalOrderExceptionOverride[]
 
   @@unique([clinicId, patientNumber])
   @@index([clinicId, createdAt, id])
@@ -6706,4 +6716,134 @@ model AuditRetentionPolicy {
 
   @@unique([jurisdiction, recordCategory, version, clinicId])
   @@index([clinicId, jurisdiction, recordCategory, status])
+}
+
+
+enum ClinicalRuleState {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  SUSPENDED
+  RETIRED
+}
+
+enum ClinicalRuleType {
+  OBSTETRIC_DATING
+  PREECLAMPSIA_ALERT
+  PEDIATRIC_GROWTH
+  PEDIATRIC_DOSING_SAFETY
+  OPHTHALMIC_IOP_ALERT
+  AUDIOMETRY_PTA
+  ORTHOPEDIC_ROM
+  PHYSIOTHERAPY_OUTCOME
+}
+
+enum VigilanceReportStatus {
+  DETECTED
+  TRIAGED
+  UNDER_INVESTIGATION
+  REPORTABILITY_REVIEW
+  APPROVED_FOR_REPORTING
+  REPORTED_EXTERNALLY
+  FOLLOW_UP
+  CLOSED
+}
+
+enum MedicalDeviceReportability {
+  NOT_REPORTABLE
+  POTENTIAL_SERIOUS_THREAT
+  DEATH_OR_SERIOUS_DETERIORATION
+  NEAR_MISS_MALFUNCTION
+  PERIODIC_SAFETY_UPDATE
+}
+
+model ClinicalRuleGovernance {
+  id                     String             @id @default(uuid()) @db.Uuid
+  clinicId               String             @db.Uuid
+  ruleCode               String             @db.VarChar(64)
+  ruleType               ClinicalRuleType
+  versionNumber          Int                @default(1)
+  state                  ClinicalRuleState  @default(DRAFT)
+  titleAr                String             @db.VarChar(255)
+  titleEn                String             @db.VarChar(255)
+  guidelineSource        String             @db.VarChar(255)
+  sourceVersion          String             @db.VarChar(64)
+  intendedPopulation     String             @db.VarChar(500)
+  clinicalRationaleAr    String             @db.Text
+  clinicalRationaleEn    String             @db.Text
+  parametersSchema       Json
+  knownLimitations       String?            @db.Text
+  verificationDigest     String             @db.VarChar(64)
+  reviewedByMembershipId String?            @db.Uuid
+  approvedByMembershipId String?            @db.Uuid
+  suspendedByMembershipId String?           @db.Uuid
+  suspensionReason       String?            @db.Text
+  effectiveFrom          DateTime?          @db.Timestamptz(3)
+  effectiveTo            DateTime?          @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
+
+  clinic                 Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewedBy             ClinicMembership?  @relation("RuleReviewedBy", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  approvedBy             ClinicMembership?  @relation("RuleApprovedBy", fields: [approvedByMembershipId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  suspendedBy            ClinicMembership?  @relation("RuleSuspendedBy", fields: [suspendedByMembershipId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  overrides              ClinicalOrderExceptionOverride[]
+
+  @@unique([clinicId, ruleCode, versionNumber])
+  @@index([clinicId, ruleCode, state])
+}
+
+model ClinicalOrderExceptionOverride {
+  id                             String                 @id @default(uuid()) @db.Uuid
+  clinicId                       String                 @db.Uuid
+  ruleGovernanceId               String                 @db.Uuid
+  patientId                      String                 @db.Uuid
+  encounterId                    String?                @db.Uuid
+  prescribedDrugOrItem           String                 @db.VarChar(255)
+  alertSeverity                  String                 @db.VarChar(32)
+  clinicalJustification          String                 @db.Text
+  overridingDoctorMembershipId   String                 @db.Uuid
+  specialistReviewerMembershipId String?                @db.Uuid
+  supervisorApprovalStatus       String                 @default("APPROVED") @db.VarChar(32)
+  isNonOverridableHardStop       Boolean                @default(false)
+  sha256Seal                     String                 @db.VarChar(64)
+  createdAt                      DateTime               @default(now()) @db.Timestamptz(3)
+
+  clinic                         Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  ruleGovernance                 ClinicalRuleGovernance @relation(fields: [ruleGovernanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  patient                        Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  overridingDoctor               ClinicMembership       @relation("OverrideDoctor", fields: [overridingDoctorMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([clinicId, patientId, ruleGovernanceId])
+}
+
+model SoftwareVigilanceReport {
+  id                                  String                     @id @default(uuid()) @db.Uuid
+  clinicId                            String                     @db.Uuid
+  incidentId                          String?                    @db.Uuid
+  reportNumber                        String                     @unique @db.VarChar(64)
+  status                              VigilanceReportStatus      @default(DETECTED)
+  deviceReportability                 MedicalDeviceReportability @default(NOT_REPORTABLE)
+  softwareModule                      String                     @db.VarChar(128)
+  softwareVersion                     String                     @db.VarChar(64)
+  clinicalRuleCode                    String?                    @db.VarChar(64)
+  hazardClassification                String                     @db.VarChar(64)
+  potentialPatientHarm                String                     @db.Text
+  investigationSummary                String?                    @db.Text
+  rootCauseAnalysis                   String?                    @db.Text
+  correctiveActionPlan                String?                    @db.Text
+  preventiveActionPlan                String?                    @db.Text
+  regulatoryReportingDeadline         DateTime?                  @db.Timestamptz(3)
+  externalReportSubmissionId          String?                    @db.VarChar(128)
+  externalSubmissionConfirmed         Boolean                    @default(false)
+  reviewedByMembershipId              String?                    @db.Uuid
+  approvedForSubmissionByMembershipId String?                    @db.Uuid
+  createdAt                           DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                           DateTime                   @updatedAt @db.Timestamptz(3)
+
+  clinic                              Clinic                     @relation(fields: [clinicId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewedBy                          ClinicMembership?          @relation("VigilanceReviewedBy", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  approvedBy                          ClinicMembership?          @relation("VigilanceApprovedBy", fields: [approvedForSubmissionByMembershipId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([clinicId, status, deviceReportability])
 }
