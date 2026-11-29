@@ -11,6 +11,7 @@ import type {
 import type { VerifiedPrincipal } from '../prisma/verified-sessions.js';
 import { TenantDatabaseService } from '../prisma/tenant-database.service.js';
 import { AuditRepository } from '../prisma/audit.repository.js';
+import { ClinicalSafetyTelemetryService } from '../observability/clinical-safety-telemetry.service.js';
 import type {
   ApproveClinicalRuleDto,
   MedicalOrderPreflightInputDto,
@@ -31,6 +32,7 @@ export class CdsGovernanceService {
   constructor(
     private readonly tenantDb: TenantDatabaseService,
     private readonly audit: AuditRepository,
+    private readonly telemetry: ClinicalSafetyTelemetryService,
   ) {}
 
   // --------------------------------------------------------------------------
@@ -189,6 +191,20 @@ export class CdsGovernanceService {
           ruleCode: rule.ruleCode,
           reason: dto.suspensionReason,
           linkedIncidentId: dto.linkedIncidentId,
+        },
+      });
+
+      await this.telemetry.recordClinicalSafetyEvent({
+        schemaVersion: '1.0.0',
+        eventType: 'clinical.cds.rule.suspended',
+        clinicId,
+        practitionerMembershipId: ctx.membershipId,
+        timestamp: new Date().toISOString(),
+        severity: 'CRITICAL',
+        details: {
+          ruleCode: rule.ruleCode,
+          ruleVersion: rule.versionNumber,
+          reason: dto.suspensionReason,
         },
       });
 
@@ -362,6 +378,26 @@ export class CdsGovernanceService {
         }
       }
 
+      // Emit safety telemetry for warnings and hard stops
+      for (const w of warnings) {
+        await this.telemetry.recordClinicalSafetyEvent({
+          schemaVersion: '1.0.0',
+          eventType: w.isHardStop ? 'clinical.order.medication_hard_stop' : 'clinical.order.high_risk_warning',
+          clinicId,
+          patientId: dto.patientId,
+          encounterId: dto.encounterId ?? null,
+          practitionerMembershipId: ctx.membershipId,
+          timestamp: new Date().toISOString(),
+          severity: w.isHardStop ? 'HARD_STOP' : 'WARNING',
+          details: {
+            ruleCode: activeRule?.ruleCode ?? 'CDS_MEDICATION_SAFETY',
+            drugOrProcedureCode: dto.drugOrProcedureCode,
+            alertCode: w.code,
+            hardStopTriggered: w.isHardStop,
+          },
+        });
+      }
+
       return {
         patientId: dto.patientId,
         practitionerVerified: true,
@@ -454,6 +490,25 @@ export class CdsGovernanceService {
         metadata: {
           ruleCode: rule.ruleCode,
           patientId: dto.patientId,
+          sha256Seal,
+        },
+      });
+
+      // Emit telemetry for clinician override
+      await this.telemetry.recordClinicalSafetyEvent({
+        schemaVersion: '1.0.0',
+        eventType: 'clinical.order.override_exception',
+        clinicId,
+        patientId: dto.patientId,
+        encounterId: dto.encounterId ?? null,
+        practitionerMembershipId: ctx.membershipId,
+        timestamp: new Date().toISOString(),
+        severity: 'WARNING',
+        details: {
+          ruleCode: rule.ruleCode,
+          ruleVersion: rule.versionNumber,
+          drugOrProcedureCode: dto.prescribedDrugOrItem,
+          clinicalJustification: dto.clinicalJustification,
           sha256Seal,
         },
       });
