@@ -218,8 +218,8 @@ if (!enabled) {
     assert(meta.ciphertextSha256);
     assert(meta.plaintextSize > 0);
     assert(meta.ciphertextSize > 0);
-    assert.equal(meta.latestMigration, '20261127000200_audit_retention_policy_and_least_privilege');
-    assert(meta.migrationCount >= 47, 'Must record all applied migrations');
+    assert.equal(meta.latestMigration, '20261129000100_clinical_rule_governance_and_vigilance');
+    assert(meta.migrationCount >= 48, 'Must record all applied migrations');
 
     // Completeness verification: all public tables tracked
     assert(meta.tableCount >= 49, 'Must track all 49+ public tables');

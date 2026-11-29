@@ -68,14 +68,33 @@ export class ClinicalSafetyTelemetryService {
 
     // 4. Trigger Durable Operational Alert for High-Risk and Hard Stop Safety Scenarios
     try {
-      if (severity === 'HARD_STOP') {
+      if (eventType === 'clinical.cds.calculation_unexpected_failure') {
+        // Unexpected system calculation failure is a true technical incident (P1)
         await this.alertService.createOrUpdateAlert({
           clinicId,
           subsystem: 'CLINICAL_SAFETY_CDS',
           severity: 'P1_CRITICAL',
           ruleKey: ClinicalAlertRuleKeys.UNEXPECTED_CALCULATION_FAILURE,
-          title: `Non-overridable Clinical Safety Hard Stop: ${details.drugOrProcedureCode ?? details.ruleCode ?? 'Unknown'}`,
-          description: `Clinician attempted order that triggered an unconditional safety hard stop. Alert code: ${details.alertCode ?? 'N/A'}.`,
+          title: `CDS Unexpected Calculation Failure: ${details.ruleCode ?? 'Unknown'}`,
+          description: `Algorithmic calculation failure encountered during clinical order validation. Reason: ${details.reason ?? 'Calculation error'}.`,
+          deduplicationKey: `calc_failure:${clinicId}:${details.ruleCode}`,
+          evidence: {
+            eventType,
+            ruleCode: details.ruleCode,
+            timestamp: payload.timestamp,
+            details,
+          },
+        });
+      } else if (severity === 'HARD_STOP') {
+        // Expected clinical hard stops (e.g. ceftriaxone in neonates) are normal clinical decision support
+        // behavior protecting the patient, triaged as P3_WARNING operational alert rather than an infrastructure outage.
+        await this.alertService.createOrUpdateAlert({
+          clinicId,
+          subsystem: 'CLINICAL_SAFETY_CDS',
+          severity: 'P3_WARNING',
+          ruleKey: ClinicalAlertRuleKeys.UNEXPECTED_CALCULATION_FAILURE,
+          title: `Clinical Hard Stop Triggered: ${details.drugOrProcedureCode ?? details.ruleCode ?? 'Unknown'}`,
+          description: `Clinician attempted order that triggered a clinical safety hard stop. Alert code: ${details.alertCode ?? 'N/A'}.`,
           deduplicationKey: `hard_stop:${clinicId}:${details.drugOrProcedureCode ?? details.ruleCode}`,
           evidence: {
             eventType,
