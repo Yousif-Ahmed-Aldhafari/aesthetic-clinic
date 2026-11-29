@@ -1,10 +1,10 @@
 # Lamssa Phase 11: Cloud Staging Provisioning Plan (GCP me-central2)
 
-**Document Version:** 1.0.0  
+**Document Version:** 1.1.0 (Reconciled Baseline)  
 **Phase:** Phase 11 — Production Infrastructure Activation, Clinical Governance Sign-Off & Launch Readiness  
 **Target Cloud Region:** Google Cloud Platform `me-central2` (Dammam, Kingdom of Saudi Arabia)  
 **IaC Tooling:** OpenTofu / Terraform (modules located in `infra/modules/`)  
-**Target Environment:** Staging Sovereign Environment (`lamssa-staging-me2`)  
+**Target Staging Project:** `lamssa-staging-sa`  
 **Statutory Data Residency:** Kingdom of Saudi Arabia (Saudi PDPL Art. 29, Saudi MoH Health Data Regulations)  
 
 ---
@@ -20,7 +20,7 @@ flowchart TD
         GATEWAY["Gov Gateways (ZATCA / Nphies / Wasfaty)"]
     end
 
-    subgraph GCP_Project ["GCP Project: lamssa-staging-me2 (me-central2)"]
+    subgraph GCP_Project ["GCP Project: lamssa-staging-sa (me-central2)"]
         subgraph Cloud_Armor ["Edge Security & Load Balancing"]
             LB["Global External HTTPS Load Balancer\n+ Cloud Armor WAF Policies"]
         end
@@ -90,7 +90,7 @@ The Kubernetes cluster is provisioned via the `infra/modules/gke` OpenTofu modul
 - **Private Cluster Mode:**
   - Control plane endpoint access: Private only (accessible strictly via authorized VPC subnets and Cloud Interconnect / VPN / Cloud Shell IAP).
   - Nodes have private IPs only.
-- **Workload Identity:** Enabled (`lamssa-staging-me2.svc.id.goog`).
+- **Workload Identity:** Enabled (`lamssa-staging-sa.svc.id.goog`).
 - **Pod Security Standards:** `Restricted` mode enforced cluster-wide (prohibits privileged containers, host networking, host namespaces, and requires non-root user execution).
 
 ---
@@ -158,9 +158,9 @@ Kubernetes Service Accounts (KSA) are cryptographically bound to Google Service 
 
 | Kubernetes Service Account (KSA) | Google Cloud Service Account (GSA) | IAM Roles Assigned |
 | :--- | :--- | :--- |
-| `lamssa-api-sa` (Namespace: `staging`) | `gsa-staging-api@lamssa-staging-me2.iam.gserviceaccount.com` | `roles/cloudkms.cryptoKeyEncrypterDecrypter`<br>`roles/secretmanager.secretAccessor`<br>`roles/storage.objectAdmin` (on clinical bucket) |
-| `lamssa-migrator-sa` (Namespace: `staging`) | `gsa-staging-migrator@lamssa-staging-me2.iam.gserviceaccount.com` | `roles/cloudsql.client`<br>`roles/secretmanager.secretAccessor` |
-| `lamssa-worker-sa` (Namespace: `staging`) | `gsa-staging-worker@lamssa-staging-me2.iam.gserviceaccount.com` | `roles/pubsub.subscriber`<br>`roles/secretmanager.secretAccessor` |
+| `lamssa-api-sa` (Namespace: `staging`) | `gsa-staging-api@lamssa-staging-sa.iam.gserviceaccount.com` | `roles/cloudkms.cryptoKeyEncrypterDecrypter`<br>`roles/secretmanager.secretAccessor`<br>`roles/storage.objectAdmin` (on clinical bucket) |
+| `lamssa-migrator-sa` (Namespace: `staging`) | `gsa-staging-migrator@lamssa-staging-sa.iam.gserviceaccount.com` | `roles/cloudsql.client`<br>`roles/secretmanager.secretAccessor` |
+| `lamssa-worker-sa` (Namespace: `staging`) | `gsa-staging-worker@lamssa-staging-sa.iam.gserviceaccount.com` | `roles/pubsub.subscriber`<br>`roles/secretmanager.secretAccessor` |
 
 ---
 
@@ -171,7 +171,7 @@ Upon corporate authorization, Step 11.2 execution must strictly adhere to the fo
 ```bash
 # Phase 1: Environment & Project Authentication
 gcloud auth login
-gcloud config set project lamssa-staging-me2
+gcloud config set project lamssa-staging-sa
 gcloud config set compute/region me-central2
 
 # Phase 2: OpenTofu Foundational VPC Provisioning

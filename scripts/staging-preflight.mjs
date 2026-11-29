@@ -166,10 +166,13 @@ report.securityStorageValidation.passed = secOk;
 
 // 6. Blocker Register Parsing
 try {
-  const blockerContent = readFileSync(resolve(root, 'docs/phase-10-launch-blocker-register.md'), 'utf8');
+  const blockerPath = existsSync(resolve(root, 'docs/phase-11-launch-blocker-register.md'))
+    ? resolve(root, 'docs/phase-11-launch-blocker-register.md')
+    : resolve(root, 'docs/phase-10-launch-readiness-register.md');
+  const blockerContent = readFileSync(blockerPath, 'utf8');
   const lines = blockerContent.split('\n');
   for (const l of lines) {
-    const match = l.match(/\|\s*\*\*(LB-[A-Z0-9_-]+)\*\*\s*\|\s*([^|]+)\|\s*\*\*([A-Z]+)\*\*\s*\|\s*([^|]+)\|/);
+    const match = l.match(/\|\s*\*\*(LB-[A-Z0-9_-]+)\*\*\s*\|\s*([^|]+)\|\s*\*\*([A-Z]+(?:\s*\([A-Z0-9]+\))?)\*\*\s*\|\s*([^|]+)\|/);
     if (match) {
       const item = {
         id: match[1].trim(),
@@ -178,7 +181,7 @@ try {
         description: match[4].trim(),
       };
       report.blockers.items.push(item);
-      if (item.severity === 'CRITICAL') {
+      if (item.severity.startsWith('CRITICAL')) {
         report.blockers.criticalCount++;
       }
     }

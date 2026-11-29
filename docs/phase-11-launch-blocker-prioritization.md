@@ -20,13 +20,21 @@ This document provides the definitive prioritization, risk classification, and m
 
 ---
 
-## 2. Priority Classification Schema
+## 2. Priority Classification Schema & Governance Authority
 
-| Priority Level | Definition | Impact on Launch | Blocker Count |
-| :---: | :--- | :--- | :---: |
-| **P0 (Critical)** | Core security custody, sovereign data residency, medical safety clearance, statutory legal license, or unrecoverable disaster vulnerability. | Absolute Launch Blocker. Cloud staging or clinical operation cannot proceed without clearance. | **8** |
-| **P1 (High)** | Enterprise scalability, automated supply chain signing, resilience, operational observability, or clinical specialty workflow ratification. | Major Blocker. Staging qualification may proceed under controlled monitoring, but production cutover is barred. | **9** |
-| **P2 (Medium)** | Operational efficiency, centralized log analytics, or optional psychometric assessment questionnaires. | Launch Blocker unless formally mitigated, administratively disabled, or accepted by governance waiver. | **3** |
+| Priority Level | Definition | Impact on Launch | Blocker Count | Approval Authority for Priority Alteration |
+| :---: | :--- | :--- | :---: | :--- |
+| **P0 (Critical)** | Core cryptographic custody, sovereign data residency, medical safety clearance, statutory healthcare license, unrecoverable disaster vulnerability, or legal marketing authorization. | Absolute Launch Blocker. Cloud staging provisioning or live clinical operation cannot proceed without clearance. | **10** | CISO, Medical Director, Regulatory Affairs Lead, and Executive Steering Committee |
+| **P1 (High)** | Enterprise multi-pod scalability, automated supply chain signing, continuous WAL resilience, operational paging observability, or clinical specialty workflow ratification. | Major Blocker. Staging qualification may proceed under controlled monitoring, but production cutover is barred. | **7** | Domain Leads (DevSecOps Lead, SRE Lead, Specialty Leads, Legal Counsel) |
+| **P2 (Medium)** | Operational connection multiplexing efficiency, centralized log analytics sinks, or optional psychometric assessment questionnaires. | Launch Blocker unless formally mitigated, administratively disabled, or accepted by governance waiver. | **3** | DBA, DevSecOps Lead, Commercial Operations Lead |
+
+> [!IMPORTANT]
+> **Priority Reconciliation Audit:**
+> The authoritative blocker inventory contains exactly **10 P0 (Critical), 7 P1 (High), and 3 P2 (Medium)** blockers (Total: 20 blockers).
+> In Phase 10 baseline drafts, `LB-DR-02` (continuous WAL archiving) and `LB-REG-04` (SFDA SaMD classification & technical filing) were originally classified as "HIGH". During Step 11.1 risk analysis, they were properly elevated to **P0 (Critical)** because:
+> 1. Failure of continuous WAL archiving directly invalidates database point-in-time recovery and risks unrecoverable data loss in production.
+> 2. Operating or marketing an unclassified, unauthorized SaMD in the Kingdom of Saudi Arabia violates Royal Decree M/54 (SFDA Medical Devices Law), presenting immediate criminal and regulatory closure risk.
+> Priority alterations cannot be made unilaterally by software agents or individual engineers; changes require formal written authorization from the designated Approval Authorities listed above.
 
 ---
 

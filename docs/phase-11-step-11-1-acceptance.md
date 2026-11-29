@@ -14,11 +14,11 @@ Step 11.1 establishes the operational, clinical, regulatory, and infrastructure 
 | Gate / Milestone Item | Target Specification / Scope | Observed Result | Status |
 | :--- | :--- | :--- | :---: |
 | **Git Baseline & Branch State** | Branch from local `main` (`3081976`) to `phase/11-production-activation` | Full SHA verified; clean working tree; 48 migrations preserved | **PASS** |
-| **Historical Corrections Audit** | SFDA MDS-G008 timelines, 37 security definer vs 77 invoker, skipped test identity | Reconciled working-day rules, catalog function counts, and backup test skip | **PASS** |
-| **Launch Blocker Inventory Audit** | 20 active blockers across 7 operational domains (8 Critical, 9 High, 3 Medium) | All 20 blockers profiled across 14 dimensions; 0/20 falsely closed | **PASS** |
+| **Historical Corrections Audit** | SFDA MDS-G008 timelines, 37 security definer vs 77 invoker, skipped test identity | Reconciled working-day rules, catalog function counts, backup test skip, and internal vs statutory controls | **PASS** |
+| **Launch Blocker Inventory Audit** | 20 active blockers across 7 operational domains (10 Critical P0, 7 High P1, 3 Medium P2) | All 20 blockers profiled across 14 dimensions; 0/20 falsely closed; priority elevation audited | **PASS** |
 | **Dependency Graph & Execution Order** | Dependency-based sequence for cloud provisioning, governance, and onboarding | Critical path mapped; 4 parallel execution streams identified | **PASS** |
 | **Cloud Staging Architecture Plan** | Google Cloud `me-central2` (Dammam) staging design, VPC, IAM, Cloud SQL, GKE | Authorization-ready architecture drafted without live provisioning | **PASS** |
-| **Cloud Cost & Quota Modeling** | Monthly service cost estimates, quota thresholds, budget alert limits | Estimated \$1,485/month staging baseline with \$2,000 hard stop | **PASS** |
+| **Cloud Cost & Quota Modeling** | Itemized monthly cost breakdown, 15% KSA VAT, quota thresholds, budget alerting | Reconciled \$1,252.31 base + \$187.85 VAT = \$1,440.16/mo; \$2,000 alerting circuit breaker | **PASS** |
 | **Clinical Review Board Plan** | Protocol for Medical Director CDS sign-off and specialty lead peer reviews | Review schedules, hazard validation datasets, and sign-off criteria modeled | **PASS** |
 | **Regulatory & Interoperability Plan** | Action plans for SFDA SaMD, ZATCA Phase 2, Nphies, Wasfaty, PDPL, and Licensing | Step-by-step external execution procedures established | **PASS** |
 | **Disaster Recovery Staging Plan** | Cloud SQL HA failover, continuous WAL archiving, HTTP document streaming | Staging drill requirements modeled to clear `LB-DR-01` and `LB-DR-02` | **PASS** |
@@ -29,15 +29,18 @@ Step 11.1 establishes the operational, clinical, regulatory, and infrastructure 
 
 ## 2. Historical Acceptance Corrections & Audit Reconciliation
 
-### 2.1 SFDA MDS-G008 Reporting Timelines
-- **Primary Source:** Saudi Food & Drug Authority (SFDA), Medical Devices Sector, **Requirements for Adverse Events and Recalls Reporting for Medical Devices (MDS-G008)**, Version 2.0 (Published April 2021).
-- **Statutory Deadlines:**
-  - **Serious Public Health Threat:** Within **2 working days** following awareness date (with emergency calendar-day fallback).
-  - **Unanticipated Death or Serious Injury:** Within **10 working days** following awareness date (reconciling historical calendar-day drafts).
-  - **Other Reportable Incidents / Potential Serious Injury / Near Misses:** Within **30 working days** following awareness date.
-  - **Non-Reportable Defects & Routine Complaints:** Handled via internal QMS / CAPA; summarized in the annual PMS report.
-- **Saudi Working Day Definition:** Sunday through Thursday, excluding Friday/Saturday statutory weekends and official national holidays.
-- **Mandatory Human Safeguards:** Automated external submission is barred; dual human sign-off by Medical Director and Designated Regulatory Affairs Lead is mandatory. Internal identifiers use `LAM-SVR-YYYY-XXXX` and cannot imitate official SFDA tracking numbers.
+### 2.1 SFDA Medical Device Vigilance & Incident Reporting (MDS-REQ 6 / MDS-G008)
+- **Primary Source:** Saudi Food & Drug Authority (SFDA), Medical Devices Sector, **Requirements for Adverse Events and Recalls Reporting for Medical Devices (MDS-REQ 6 / MDS-G008)**.
+- **Statutory Deadlines by Incident Severity:**
+  - **Serious Public Health Threat:** Report immediately to SFDA National Medical Devices Surveillance Center (NMDSC), no later than **2 working days** following awareness (with immediate calendar-day emergency awareness).
+  - **Unanticipated Death or Serious Health Deterioration:** Report no later than **10 working days** following awareness.
+  - **Other Reportable Adverse Events / Near Misses:** Report no later than **30 working days** following awareness.
+  - **Non-Reportable Operational Trends:** Documented within internal CAPA and summarized in the Periodic Safety Update Report (PSUR / PMS).
+- **Saudi Working Day Definition:** Sunday through Thursday, excluding statutory weekends (Friday/Saturday) and official public holidays.
+- **Statutory Mandate vs Internal Governance Safeguards:**
+  - SFDA statutory regulations mandate that the legal manufacturer / authorized representative maintain a designated Vigilance Officer registered with the SFDA.
+  - **Dual human sign-off** (Medical Director + Regulatory Affairs Lead) before dispatch is an **internal Lamssa patient safety and clinical risk management control**, established to prevent accidental, premature, or unverified submissions; it is NOT an external SFDA statutory mandate.
+  - All internal vigilance records utilize the tracking format `LAM-SVR-YYYY-XXXX` and strictly avoid imitating official SFDA NMDSC reference numbers.
 
 ### 2.2 PostgreSQL Catalog Functions: SECURITY DEFINER vs SECURITY INVOKER
 - Query executed against `lamssa_security` schema in PostgreSQL 16:
@@ -55,6 +58,30 @@ Step 11.1 establishes the operational, clinical, regulatory, and infrastructure 
 - The current `WasfatyAdapter.processDispensingWebhook()` uses an in-memory `Set<string>` idempotency cache.
 - Because it is an offline prototype, it does NOT mutate database records and poses zero data-integrity risk.
 - For future production onboarding, a persistent, transactional database table (`IntegrationWebhookLog`) with unique constraints on `idempotencyKey` must be deployed before live gateway activation.
+
+### 2.5 Cloud Cost Model & Budget Limit Reconciliation
+- **Staging Cost Model Recalculation:**
+  - The previous summary figure of \$1,485/month included an arithmetic round-up against the itemized subtotal of \$1,385.
+  - Reconciled FinOps model for Google Cloud `me-central2` (Dammam) establishes:
+    - Base Compute, Storage, Database, KMS, Network, and Ingestion: **\$1,002.31 / month**.
+    - Ephemeral DR drill and variable scaling contingency buffer (25%): **\$250.00 / month**.
+    - Base Subtotal: **\$1,252.31 / month**.
+    - Saudi Value Added Tax (KSA VAT 15% under ZATCA digital service regulations): **\$187.85 / month**.
+    - **Reconciled Total Monthly Staging Runway:** **\$1,440.16 / month** (~**5,420 SAR / month**).
+- **Budget Ceiling Governance:**
+  - The proposed \$2,000 monthly threshold is an **alerting and risk-mitigation circuit breaker**, NOT a vendor-enforced hard billing cap.
+  - Google Cloud Billing does not provide native API-driven hard spending caps for arbitrary IaaS/PaaS services. Disabling billing programmatically risks database destruction and audit continuity interruption.
+  - Spend control is enforced through multi-tier alerting (75% / \$1,500, 90% / \$1,800) and automated scale-down of non-critical stateless workloads at 100% (\$2,000).
+
+### 2.6 Recovery Objectives Reconciliation (RPO & RTO)
+- **Approved Contractual SLA:**
+  - **RTO (Recovery Time Objective):** $\le 15$ minutes.
+  - **RPO (Recovery Point Objective):** $\le 5$ minutes (300 seconds).
+- **Engineering Stretch Target vs Contractual Commitment:**
+  - Local technical qualification achieved sub-second WAL replay (0.20 seconds).
+  - In cloud staging with Cloud SQL Enterprise Plus Multi-Zone HA, synchronous block replication achieves near-zero RPO for zone failover.
+  - For full-region disaster recovery requiring Point-in-Time Recovery (PITR), continuous binary logging archives WAL segments periodically. Guaranteeing RPO $\le 5$ seconds under catastrophic regional loss would require cross-region active replication with significant architectural cost.
+  - Therefore, the contractual SLA remains **RPO $\le 5$ minutes**, while **RPO $\le 5$ seconds** is retained as an internal engineering design target for regional high availability. Any change to contractual commitments requires business owner and SRE authority sign-off.
 
 ---
 

@@ -36,7 +36,7 @@ flowchart LR
 ### Step 11.2: Cloud Staging Procurement, Sovereign Regional VPC & Cluster Provisioning
 - **Objective:** Following explicit corporate authorization, provision the foundational Google Cloud staging project in `me-central2` using OpenTofu.
 - **Key Activities:**
-  - Create GCP project `lamssa-staging-me2` bound to approved billing account.
+  - Create GCP project `lamssa-staging-sa` bound to approved billing account.
   - Apply OpenTofu modules: `vpc` (private subnets, Cloud NAT, Private Service Connect), `gke` (Autopilot cluster with Datapath V2 and Restricted Pod Security Standards).
   - Verify zero public IP exposure for cluster nodes and database endpoints.
 - **Addressed Blockers:** `LB-INF-04` (GKE Autopilot).
