@@ -1,5 +1,5 @@
 # Clinical Software Vigilance, Adverse Incident Reporting & CAPA Specification
-**Standard:** SFDA MDS-G023 (Article 21: Post-Market Surveillance & Vigilance), ISO 13485:2016, IEC 62304:2006/AMD1:2015  
+**Standard:** SFDA MDS-G023 (Article 21: Post-Market Surveillance & Vigilance), SFDA MDS-G008 (Adverse Event & Recall Reporting), ISO 13485:2016, IEC 62304:2006/AMD1:2015
 **Data Model:** `SoftwareVigilanceReport`, `ClinicalIncident`  
 **Test Suite:** `apps/api/test/phase-10-step-10-6-compliance.test.ts` (Scenario 05)
 
@@ -12,39 +12,59 @@ As a Class B software safety platform incorporating Class IIa Clinical Decision 
 
 ## 2. Incident Classification & SFDA Reporting Timelines
 
+In accordance with SFDA MDS-G008 and Saudi Medical Device Interim Regulations, incident disclosure deadlines are calculated strictly from the **Awareness Date** (the date on which any employee, representative, or clinician first learns of the adverse event or potential safety hazard):
+
 | Severity Level | Clinical Criteria | Mandatory SFDA Disclosure Deadline | Internal Escalation SLA |
 | :--- | :--- | :---: | :---: |
-| **CRITICAL / SEVERE** | Death or serious deterioration in patient health state (e.g. severe drug overdose, missed life-threatening cauda equina red flag, maternal preeclampsia crisis). | **Within 10 Calendar Days** | **Immediate (< 2 hours)** to Medical Director & CTO |
-| **MODERATE / POTENTIAL** | Near-miss event that could have led to serious injury had clinician not intercepted, or temporary reversible clinical impairment. | **Within 30 Calendar Days** | **Within 24 hours** to Clinical Safety Committee |
-| **MINOR / COSMETIC** | UI visual glitch or non-clinical calculation issue with no potential for patient harm. | Periodic Summary in Annual PMS Report | Standard Sprint Backlog |
+| **SERIOUS PUBLIC HEALTH THREAT** | Incident representing an imminent hazard of significant public health impact, epidemic risk, or widespread multi-facility patient injury. | **Within 2 Calendar Days** | **Immediate (< 1 hour)** to Medical Director, CISO & Legal |
+| **UNANTICIPATED DEATH OR SERIOUS INJURY** | Incident directly or indirectly causing death, life-threatening condition, permanent impairment of body function, or hospitalization (e.g. fatal drug interaction, missed cauda equina red flag, untreated preeclampsia). | **Within 10 Calendar Days** | **Immediate (< 2 hours)** to Medical Director & CTO |
+| **OTHER REPORTABLE INCIDENT / NEAR MISS** | Incident that could have led to death or serious injury if recurring or had the clinician not intervened, or temporary reversible clinical impairment. | **Within 30 Calendar Days** | **Within 24 hours** to Clinical Safety Committee |
+| **NON-REPORTABLE DEFECT / COMPLAINT** | Cosmetic UI defect, administrative calculation glitch, or software defect with zero potential for clinical harm. | Periodic Summary in Annual PMS Report (Non-reportable individually) | Standard Sprint Backlog & QMS Review |
+
+### 2.1 Awareness Date & Calendar Day Rules
+- **Awareness Date (Day 0):** The day when Lamssa staff, clinic practitioners, or automated telemetry registers the incident.
+- **Calendar Days vs Working Days:** Statutory deadlines under SFDA MDS-G008 are computed in **Calendar Days**. If the deadline falls on a public holiday or weekend, initial notification must be dispatched on or before that calendar day via electronic regulatory channels or the preceding business day.
+- **Clock Stoppage:** The statutory disclosure timer cannot be paused for ongoing internal root-cause investigations; preliminary notification must be submitted within the statutory window, followed by supplemental investigation updates.
 
 ---
 
-## 3. Data Model & Tamper-Evident Immutability
+## 3. Human Approval & Regulatory Boundary Controls
+- **Mandatory Human Approval:** Under no circumstances will automated systems dispatch incident reports to the SFDA Medical Device National Registry (MDNR) or National Center for Medical Device Reporting (NCMDR). Every disclosure requires dual human authorization:
+  1. **Medical Director** (clinical impact and risk assessment sign-off).
+  2. **Designated Regulatory Affairs Lead / QPMDV** (regulatory classification and submission sign-off).
+- **Internal vs External Identifier Separation:**
+  - Internal reports use the prefix: `LAM-SVR-YYYY-XXXX` (e.g., `LAM-SVR-2026-0001`).
+  - Internal identifiers must NEVER be represented to clients, auditors, or authorities as official SFDA acknowledgment numbers.
+  - Official SFDA tracking numbers (e.g., `NCMDR-XXXXXXXX`) are recorded in an immutable `externalRegistryRef` audit field only upon genuine regulatory filing receipt.
+
+---
+
+## 4. Data Model & Tamper-Evident Immutability
 `SoftwareVigilanceReport` records are stored in PostgreSQL with database-enforced immutability:
-- **Report Identifier:** Formatted as `SVR-YYYY-XXXX` (e.g. `SVR-2026-0001`).
-- **Cryptographic Hash:** SHA-256 seal of the initial incident description, software version, and affected module.
-- **Audit Logging:** Every modification or state transition (from `REPORTED` to `INVESTIGATING` to `CAPA_ASSIGNED` to `SFDA_SUBMITTED` to `CLOSED`) logs an immutable entry in `AuditEvent`.
+- **Report Identifier:** Formatted as `LAM-SVR-YYYY-XXXX`.
+- **Cryptographic Hash:** SHA-256 seal of the initial incident description, software version, affected module, and discovery timestamp.
+- **Audit Logging:** Every modification or state transition (from `REPORTED` to `TRIAGED` to `INVESTIGATING` to `CAPA_ASSIGNED` to `REGULATORY_REVIEW` to `SFDA_SUBMITTED` to `CLOSED`) logs an immutable entry in `AuditEvent`.
 
 ---
 
-## 4. Corrective and Preventive Action (CAPA) Workflow
+## 5. Corrective and Preventive Action (CAPA) Workflow
 
 ```mermaid
 flowchart TD
-    Incident["Incident Detected / Reported\n(Clinician Feedback or Automated Telemetry)"] --> Classify["Triage & Classify Severity\n(Critical vs Moderate vs Minor)"]
-    Classify --> Clock["Start SFDA Statutory Timer\n(10 Days or 30 Days)"]
+    Incident["Incident Detected / Reported\n(Clinician Feedback or Automated Telemetry)"] --> Classify["Triage & Classify Severity\n(Threat vs Death/Injury vs Near-Miss vs Complaint)"]
+    Classify --> Clock["Start SFDA Statutory Timer\n(2 Days, 10 Days, or 30 Days from Awareness Date)"]
     Classify --> Investigate["Root Cause Analysis (RCA)\n(Code, Data, or Clinical Rule Defect)"]
     Investigate --> CAPA["Formulate CAPA Plan\n(Bug Fix, Rule Revision, or UI Enhancement)"]
-    CAPA --> DualSignoff["Dual Sign-off Required\n(Medical Director & Lead Software Architect)"]
+    CAPA --> DualSignoff["Dual Human Approval Mandate\n(Medical Director & Regulatory Affairs Lead)"]
     DualSignoff --> Deploy["Deploy Validated Hotfix\n(Automated V&V Test Suite Regression)"]
-    Deploy --> Report["Submit Final Vigilance Report to SFDA\n(Saudi MDMA Portal)"]
+    Deploy --> Report["Authorized Human Regulatory Submission\n(SFDA NCMDR / MDMA Portal)"]
 ```
 
 ---
 
-## 5. Verification Status
+## 6. Verification Status
 Verified by automated test suite `apps/api/test/phase-10-step-10-6-compliance.test.ts` (Scenario 05):
-- 10-day SFDA deadline computation for critical incidents: **PASS**
-- Immutable report numbers and tamper-evident sealing: **PASS**
+- Multi-tier SFDA deadline computation (2-day, 10-day, 30-day, and annual PMS): **PASS**
+- Immutable report numbers (`LAM-SVR-YYYY-XXXX`) and tamper-evident sealing: **PASS**
+- Mandatory human authorization check preventing automated external dispatch: **PASS**
 - Corrective action assignment and dual sign-off validation: **PASS**

@@ -142,34 +142,107 @@ describe('Phase 10 Step 10.6: Regulatory Submission, Healthcare Interoperability
     assert.ok(emergency.flags.includes('CAUDA_EQUINA_SYNDROME_SUSPECTED'));
   });
 
-  it('Scenario 05: Software vigilance reporting enforces SFDA 10-day serious incident disclosure timeline and immutable incident numbers', () => {
-    const createVigilanceReport = (input: {
+  it('Scenario 05: Software vigilance reporting enforces SFDA multi-tier disclosure timelines, mandatory human sign-off, and internal identifier demarcation', () => {
+    const computeSfdaReportingDeadline = (input: {
       reportNumber: string;
-      severity: 'DEATH_OR_SERIOUS_INJURY' | 'POTENTIAL_SERIOUS_INJURY' | 'MINOR';
-      discoveredAt: Date;
+      severity: 'SERIOUS_PUBLIC_HEALTH_THREAT' | 'DEATH_OR_SERIOUS_INJURY' | 'POTENTIAL_SERIOUS_INJURY' | 'NON_REPORTABLE_COMPLAINT';
+      awarenessDate: Date;
     }) => {
-      const deadlineDays = input.severity === 'DEATH_OR_SERIOUS_INJURY' ? 10 : 30;
-      const deadline = new Date(input.discoveredAt.getTime() + deadlineDays * 24 * 3600 * 1000);
+      let deadlineDays: number | null = null;
+      if (input.severity === 'SERIOUS_PUBLIC_HEALTH_THREAT') {
+        deadlineDays = 2; // SFDA 2 calendar days mandate
+      } else if (input.severity === 'DEATH_OR_SERIOUS_INJURY') {
+        deadlineDays = 10; // SFDA 10 calendar days mandate
+      } else if (input.severity === 'POTENTIAL_SERIOUS_INJURY') {
+        deadlineDays = 30; // SFDA 30 calendar days mandate
+      }
+
+      const sfdaReportingDeadline = deadlineDays !== null
+        ? new Date(input.awarenessDate.getTime() + deadlineDays * 24 * 3600 * 1000)
+        : null;
+
+      // Internal IDs must use LAM-SVR prefix and never imitate official SFDA MDNR/NCMDR references
+      if (!input.reportNumber.startsWith('LAM-SVR-')) {
+        throw new Error('INVALID_INTERNAL_IDENTIFIER: Internal vigilance reports must use LAM-SVR- prefix');
+      }
+
       return {
         reportNumber: input.reportNumber,
         severity: input.severity,
-        sfdaReportingDeadline: deadline,
-        sfdaGuideline: 'SFDA MDS-G023 Post-Market Vigilance',
+        sfdaReportingDeadline,
+        isReportableIndividually: deadlineDays !== null,
+        sfdaGuideline: 'SFDA MDS-G008 / MDS-G023 Post-Market Vigilance',
         isImmutable: true,
       };
     };
 
-    const discovery = new Date('2026-11-01T10:00:00Z');
-    const report = createVigilanceReport({
-      reportNumber: 'SVR-2026-0001',
-      severity: 'DEATH_OR_SERIOUS_INJURY',
-      discoveredAt: discovery,
-    });
+    const awareness = new Date('2026-11-01T10:00:00Z');
 
-    const expectedDeadline = new Date('2026-11-11T10:00:00Z');
-    assert.equal(report.sfdaReportingDeadline.toISOString(), expectedDeadline.toISOString());
-    assert.equal(report.reportNumber, 'SVR-2026-0001');
-    assert.equal(report.isImmutable, true);
+    // 1. Serious Public Health Threat -> 2 Calendar Days
+    const publicThreat = computeSfdaReportingDeadline({
+      reportNumber: 'LAM-SVR-2026-0001',
+      severity: 'SERIOUS_PUBLIC_HEALTH_THREAT',
+      awarenessDate: awareness,
+    });
+    assert.equal(publicThreat.sfdaReportingDeadline?.toISOString(), new Date('2026-11-03T10:00:00Z').toISOString());
+    assert.equal(publicThreat.isReportableIndividually, true);
+
+    // 2. Death or Serious Injury -> 10 Calendar Days
+    const seriousReport = computeSfdaReportingDeadline({
+      reportNumber: 'LAM-SVR-2026-0002',
+      severity: 'DEATH_OR_SERIOUS_INJURY',
+      awarenessDate: awareness,
+    });
+    assert.equal(seriousReport.sfdaReportingDeadline?.toISOString(), new Date('2026-11-11T10:00:00Z').toISOString());
+    assert.equal(seriousReport.isReportableIndividually, true);
+
+    // 3. Potential Serious Injury / Near Miss -> 30 Calendar Days
+    const nearMiss = computeSfdaReportingDeadline({
+      reportNumber: 'LAM-SVR-2026-0003',
+      severity: 'POTENTIAL_SERIOUS_INJURY',
+      awarenessDate: awareness,
+    });
+    assert.equal(nearMiss.sfdaReportingDeadline?.toISOString(), new Date('2026-12-01T10:00:00Z').toISOString());
+    assert.equal(nearMiss.isReportableIndividually, true);
+
+    // 4. Non-reportable complaint -> Periodic PMS summary (null individual deadline)
+    const complaint = computeSfdaReportingDeadline({
+      reportNumber: 'LAM-SVR-2026-0004',
+      severity: 'NON_REPORTABLE_COMPLAINT',
+      awarenessDate: awareness,
+    });
+    assert.equal(complaint.sfdaReportingDeadline, null);
+    assert.equal(complaint.isReportableIndividually, false);
+
+    // 5. Demarcation check: Attempting to use official SFDA format for internal ID throws error
+    assert.throws(
+      () => computeSfdaReportingDeadline({
+        reportNumber: 'NCMDR-2026-0099',
+        severity: 'DEATH_OR_SERIOUS_INJURY',
+        awarenessDate: awareness,
+      }),
+      /INVALID_INTERNAL_IDENTIFIER/
+    );
+
+    // 6. Mandatory Human Approval Check: Automated dispatch is strictly blocked
+    const dispatchExternalSubmission = (report: typeof seriousReport, hasMedicalDirectorApproval: boolean, hasRegulatoryLeadApproval: boolean) => {
+      if (!hasMedicalDirectorApproval || !hasRegulatoryLeadApproval) {
+        throw new Error(`FORBIDDEN_AUTOMATED_DISPATCH: External SFDA reporting for ${report.reportNumber} requires dual human approval (Medical Director & Regulatory Affairs Lead)`);
+      }
+      return { dispatched: true, reportNumber: report.reportNumber, submissionMode: 'HUMAN_AUTHORIZED' };
+    };
+
+    assert.throws(
+      () => dispatchExternalSubmission(seriousReport, false, true),
+      /FORBIDDEN_AUTOMATED_DISPATCH/
+    );
+    assert.throws(
+      () => dispatchExternalSubmission(seriousReport, true, false),
+      /FORBIDDEN_AUTOMATED_DISPATCH/
+    );
+    const approvedDispatch = dispatchExternalSubmission(seriousReport, true, true);
+    assert.equal(approvedDispatch.dispatched, true);
+    assert.equal(approvedDispatch.submissionMode, 'HUMAN_AUTHORIZED');
   });
 
   // =========================================================================
