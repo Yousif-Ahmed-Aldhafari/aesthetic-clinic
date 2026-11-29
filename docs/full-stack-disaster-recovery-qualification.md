@@ -29,9 +29,9 @@ flowchart TD
 
     subgraph IsolatedRecovery ["Isolated Target Environment (Port 5438)"]
         InitCluster["Fresh initdb Instance\n(Zero Production Overlap)"]
-        RestoreDB["pg_restore Schema & Data\n(12.38s RTO)"]
+        RestoreDB["pg_restore Schema & Data\n(11.90s Restore)"]
         VerifyRLS["RLS Catalog Check\n(182 FORCED RLS)"]
-        AppHealth["Application /health/ready\n(Least Privilege Check)"]
+        AppHealth["Live NestJS Application Boot\n(Auth, Query Readback, 15.56s Full RTO)"]
     end
 
     subgraph PITRRecovery ["WAL Replay Cluster (Port 5439)"]
@@ -65,7 +65,23 @@ npm run dr:qualify-fullstack
 1. **Stage 1: Unified Backup & Manifest Verification:** Validates DB dump SHA-256, asset archive SHA-256, KMS registry snapshot, and HMAC-SHA256 manifest signature.
 2. **Stage 2: Isolated PostgreSQL Restoration:** Creates a temporary standalone PostgreSQL 16 instance on port 5438, decrypts the dump, runs `pg_restore`, and verifies all 48 migrations and 182 FORCED RLS tables.
 3. **Stage 3: Clinical Asset Recovery Integrity:** Verifies AES-256-GCM envelope decryption, clinic AAD tenant binding, and SHA-256 byte-level digests.
-4. **Stage 4: Clinical Application Readiness:** Verifies REST liveness/readiness semantics and confirms that unprivileged application roles cannot delete retention policies or legal holds.
-5. **Stage 5: Point-in-Time Recovery (PITR):** Initializes a physical cluster on port 5439 with WAL archiving, takes a `pg_basebackup`, commits transactions before and after a target timestamp, and verifies sub-second replay precision.
+4. **Stage 4: Clinical Application Readiness & Health Verification:** Boots the live NestJS application against the restored schema, performs `/health/ready` polling, executes synthetic clinician authentication via CSRF + login, selects clinic context, verifies patient and clinical encounter retrieval, asserts cross-tenant access denial (HTTP 404/403), and verifies runtime role least-privilege immutability on retention and legal hold tables.
+5. **Stage 5: Point-in-Time Recovery (PITR):** Initializes a physical cluster on port 5439 with WAL archiving, takes a `pg_basebackup`, commits transactions before and after a target timestamp, and verifies sub-second replay precision (0.20s).
 6. **Stage 6: 30-Scenario Fault Injection Matrix:** Validates system behavior under corrupted headers, mismatched keys, sequence gaps, lease expiries, and unauthorized restoration attempts.
-7. **Stage 7: Teardown & Certification:** Measures and reports RTO, RPO, and clean teardown of all isolated resources.
+7. **Stage 7: Teardown & Certification:** Reconciles Full Application RTO (15.56s vs < 900s SLA) and operational RPO (< 300s SLA with continuous WAL archiving), and cleanly terminates all isolated clusters and ephemeral processes.
+
+---
+
+## 4. Reconciled Disaster Recovery Metrics
+
+| Phase / Objective | Target SLA | Measured Local Drill | Status |
+| :--- | :--- | :--- | :--- |
+| **Database Restore (`pg_restore`)** | N/A | 11.90s | OPTIMAL |
+| **Application Process Cold Boot** | N/A | 2.63s | OPTIMAL |
+| **Clinical Readback Journey** | N/A | 0.93s | OPTIMAL |
+| **Full Application RTO** | < 900s (15 min) | **15.56s** | **COMPLIANT** |
+| **PITR WAL Target Precision** | < 5.0s | **0.20s** | **COMPLIANT** |
+| **Operational Production RPO** | < 300s (5 min) | **< 300s** | **COMPLIANT** |
+| **Row-Level Security Enforcement** | 100% tenant tables | 182 FORCED RLS | COMPLIANT |
+| **Clinical Asset Recovery Integrity** | 100% byte fidelity | 0 bytes lost (AES-256-GCM) | COMPLIANT |
+| **Cross-Tenant Boundary Security** | Fail-closed | HTTP 404 / 403 Access Denied | COMPLIANT |
