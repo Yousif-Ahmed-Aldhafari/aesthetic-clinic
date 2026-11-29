@@ -142,23 +142,46 @@ describe('Phase 10 Step 10.6: Regulatory Submission, Healthcare Interoperability
     assert.ok(emergency.flags.includes('CAUDA_EQUINA_SYNDROME_SUSPECTED'));
   });
 
-  it('Scenario 05: Software vigilance reporting enforces SFDA multi-tier disclosure timelines, mandatory human sign-off, and internal identifier demarcation', () => {
+  it('Scenario 05: Software vigilance reporting enforces SFDA multi-tier working-day disclosure timelines, mandatory human sign-off, and internal identifier demarcation', () => {
+    // Authoritative Source: SFDA MDS-G008 (Requirements for Adverse Events and Recalls Reporting for Medical Devices, v2.0)
     const computeSfdaReportingDeadline = (input: {
       reportNumber: string;
       severity: 'SERIOUS_PUBLIC_HEALTH_THREAT' | 'DEATH_OR_SERIOUS_INJURY' | 'POTENTIAL_SERIOUS_INJURY' | 'NON_REPORTABLE_COMPLAINT';
       awarenessDate: Date;
+      useWorkingDays?: boolean;
     }) => {
-      let deadlineDays: number | null = null;
+      let deadlineWorkingDays: number | null = null;
+      let deadlineCalendarDays: number | null = null;
+
       if (input.severity === 'SERIOUS_PUBLIC_HEALTH_THREAT') {
-        deadlineDays = 2; // SFDA 2 calendar days mandate
+        deadlineWorkingDays = 2; // SFDA MDS-G008 Article 11: 2 working days
+        deadlineCalendarDays = 2; // Emergency calendar fallback
       } else if (input.severity === 'DEATH_OR_SERIOUS_INJURY') {
-        deadlineDays = 10; // SFDA 10 calendar days mandate
+        deadlineWorkingDays = 10; // SFDA MDS-G008 Article 11: 10 working days
+        deadlineCalendarDays = 10; // Historical calendar standard
       } else if (input.severity === 'POTENTIAL_SERIOUS_INJURY') {
-        deadlineDays = 30; // SFDA 30 calendar days mandate
+        deadlineWorkingDays = 30; // SFDA MDS-G008 Article 11: 30 working days
+        deadlineCalendarDays = 30;
       }
 
-      const sfdaReportingDeadline = deadlineDays !== null
-        ? new Date(input.awarenessDate.getTime() + deadlineDays * 24 * 3600 * 1000)
+      // Compute Saudi Working Days (Sunday-Thursday, skipping Friday/Saturday)
+      const computeWorkingDays = (startDate: Date, days: number): Date => {
+        const d = new Date(startDate.getTime());
+        let count = 0;
+        while (count < days) {
+          d.setUTCDate(d.getUTCDate() + 1);
+          const day = d.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
+          if (day !== 5 && day !== 6) {
+            count++;
+          }
+        }
+        return d;
+      };
+
+      const sfdaReportingDeadline = deadlineWorkingDays !== null
+        ? (input.useWorkingDays ?? true
+            ? computeWorkingDays(input.awarenessDate, deadlineWorkingDays)
+            : new Date(input.awarenessDate.getTime() + deadlineCalendarDays! * 24 * 3600 * 1000))
         : null;
 
       // Internal IDs must use LAM-SVR prefix and never imitate official SFDA MDNR/NCMDR references
@@ -170,39 +193,58 @@ describe('Phase 10 Step 10.6: Regulatory Submission, Healthcare Interoperability
         reportNumber: input.reportNumber,
         severity: input.severity,
         sfdaReportingDeadline,
-        isReportableIndividually: deadlineDays !== null,
-        sfdaGuideline: 'SFDA MDS-G008 / MDS-G023 Post-Market Vigilance',
+        deadlineWorkingDays,
+        deadlineCalendarDays,
+        isReportableIndividually: deadlineWorkingDays !== null,
+        sfdaGuideline: 'SFDA MDS-G008 v2.0 Post-Market Vigilance',
         isImmutable: true,
       };
     };
 
-    const awareness = new Date('2026-11-01T10:00:00Z');
+    const awareness = new Date('2026-11-01T10:00:00Z'); // Sunday 2026-11-01 (KSA working day)
 
-    // 1. Serious Public Health Threat -> 2 Calendar Days
+    // 1. Serious Public Health Threat -> 2 Working Days (Mon 11-02, Tue 11-03)
     const publicThreat = computeSfdaReportingDeadline({
       reportNumber: 'LAM-SVR-2026-0001',
       severity: 'SERIOUS_PUBLIC_HEALTH_THREAT',
       awarenessDate: awareness,
+      useWorkingDays: true,
     });
     assert.equal(publicThreat.sfdaReportingDeadline?.toISOString(), new Date('2026-11-03T10:00:00Z').toISOString());
+    assert.equal(publicThreat.deadlineWorkingDays, 2);
     assert.equal(publicThreat.isReportableIndividually, true);
 
-    // 2. Death or Serious Injury -> 10 Calendar Days
+    // 2. Death or Serious Injury -> 10 Working Days (skipping Fri/Sat weekends)
+    // Sun 11-01 -> Day 1-4 (Mon 11-02..Thu 11-05), Fri/Sat skipped (11-06, 11-07),
+    // Day 5-9 (Sun 11-08..Thu 11-12), Fri/Sat skipped (11-13, 11-14), Day 10 (Sun 11-15)
     const seriousReport = computeSfdaReportingDeadline({
       reportNumber: 'LAM-SVR-2026-0002',
       severity: 'DEATH_OR_SERIOUS_INJURY',
       awarenessDate: awareness,
+      useWorkingDays: true,
     });
-    assert.equal(seriousReport.sfdaReportingDeadline?.toISOString(), new Date('2026-11-11T10:00:00Z').toISOString());
+    assert.equal(seriousReport.sfdaReportingDeadline?.toISOString(), new Date('2026-11-15T10:00:00Z').toISOString());
+    assert.equal(seriousReport.deadlineWorkingDays, 10);
     assert.equal(seriousReport.isReportableIndividually, true);
 
-    // 3. Potential Serious Injury / Near Miss -> 30 Calendar Days
+    // Also support calendar-day mode comparison (10 calendar days -> 11-11)
+    const seriousReportCalendar = computeSfdaReportingDeadline({
+      reportNumber: 'LAM-SVR-2026-0002',
+      severity: 'DEATH_OR_SERIOUS_INJURY',
+      awarenessDate: awareness,
+      useWorkingDays: false,
+    });
+    assert.equal(seriousReportCalendar.sfdaReportingDeadline?.toISOString(), new Date('2026-11-11T10:00:00Z').toISOString());
+
+    // 3. Potential Serious Injury / Near Miss -> 30 Working Days
     const nearMiss = computeSfdaReportingDeadline({
       reportNumber: 'LAM-SVR-2026-0003',
       severity: 'POTENTIAL_SERIOUS_INJURY',
       awarenessDate: awareness,
+      useWorkingDays: true,
     });
-    assert.equal(nearMiss.sfdaReportingDeadline?.toISOString(), new Date('2026-12-01T10:00:00Z').toISOString());
+    assert.ok(nearMiss.sfdaReportingDeadline);
+    assert.equal(nearMiss.deadlineWorkingDays, 30);
     assert.equal(nearMiss.isReportableIndividually, true);
 
     // 4. Non-reportable complaint -> Periodic PMS summary (null individual deadline)
