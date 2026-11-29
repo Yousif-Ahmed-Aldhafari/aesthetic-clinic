@@ -475,4 +475,5 @@ patients.update، دون حذف نهائي. تفاصيل API وRLS في دليل
 
 ### Phase 10: Regulatory Compliance & Cloud Staging Readiness
 - **Staging Preflight Checker:** `npm run staging:preflight` — Evaluates host toolchain, OpenTofu configuration, Kubernetes manifests, and database security invariants before cloud provisioning.
-- **Regulatory Baseline:** Documented in [docs/phase-10-regulatory-corrections.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-10-regulatory-corrections.md) and [docs/cloud-staging-readiness.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/cloud-staging-readiness.md).
+- **Full-Stack Disaster Recovery Qualification:** `npm run dr:qualify-fullstack` — Automates isolated PostgreSQL 16 cluster instantiation, backup restore verification, envelope decryption of clinical assets, sub-second Point-in-Time Recovery (PITR), and 30-scenario resilience fault injection.
+- **Regulatory Baseline:** Documented in [docs/phase-10-regulatory-corrections.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-10-regulatory-corrections.md), [docs/cloud-staging-readiness.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/cloud-staging-readiness.md), and [docs/phase-10-step-10-5-acceptance.md](file:///mnt/samsungSSD/Downloads/aesthetic-clinic/docs/phase-10-step-10-5-acceptance.md).
