@@ -22,7 +22,7 @@ locals {
 }
 
 resource "google_secret_manager_secret" "secret" {
-  for_each  = toset(locals.secrets)
+  for_each  = toset(local.secrets)
   secret_id = "${var.environment}_lamssa_${each.key}"
 
   replication {

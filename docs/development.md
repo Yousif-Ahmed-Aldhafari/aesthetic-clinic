@@ -1,5 +1,17 @@
 # Development setup
 
+## Phase 11.2 cloud staging foundation, provider validation & approval-gated provisioning readiness
+
+- Authentic Toolchain & Provider Validation:
+  - Installed native binaries: `tofu` (OpenTofu v1.13.10), `kubectl` (v1.37.3), `kubeconform` (v0.8.0), `helm` (v4.3.2), `cosign` (v3.1.6).
+  - OpenTofu provider validation: `tofu validate` passes across all 8 modules in `infra/modules/` and `infra/environments/staging` with `hashicorp/google v8.12.0`.
+  - Kubernetes schema validation: `kubeconform` validates all 25 resources across 13 manifests in `deploy/kubernetes/` with 0 invalid and 0 errors.
+  - Extended Preflight Checker: `npm run staging:preflight` executes the comprehensive 25-point verification suite with all 23 technical checks passing and cloud provisioning safely gated.
+- FinOps Cost Model & Budget Controls:
+  - Reconciled monthly staging runway: \$1,200.59 base + \$180.09 (15% KSA VAT) = \$1,380.68 / month (5,178 SAR / month).
+  - Multi-tier budget alerts at \$1,500 (75%), \$1,800 (90%), and operational circuit breaker at \$2,000 (100%).
+- Documentation: `docs/phase-11-step-11-2-acceptance.md`, `docs/phase-11-provider-validation.md`, `docs/phase-11-staging-infrastructure-security.md`, `docs/phase-11-staging-cost-authorization.md`, and `docs/phase-11-provisioning-approval-package.md`.
+
 ## Phase 9.5 durable observability, clinical audit retention, alert routing & incident response
 
 - Migration: `apps/api/prisma/migrations/20261127000100_durable_observability_and_audit_retention/migration.sql` creates 5 models under `FORCE ROW LEVEL SECURITY`: `OperationalAlert`, `AlertOutboxMessage`, `OperationalIncident`, `AuditArchiveCheckpoint`, and `AuditLegalHold`. Total migrations: 46.

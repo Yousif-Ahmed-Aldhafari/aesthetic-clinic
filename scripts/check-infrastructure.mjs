@@ -50,8 +50,8 @@ const postgresMain = readFileSync(resolve(root, 'infra/modules/postgres/main.tf'
 if (!postgresMain.includes('ipv4_enabled                                  = false')) {
   fail('PostgreSQL module MUST enforce private IP only (ipv4_enabled = false)');
 }
-if (!postgresMain.includes('require_ssl                                   = true') || !postgresMain.includes('ENCRYPTED_ONLY')) {
-  fail('PostgreSQL module MUST enforce require_ssl = true and ssl_mode = ENCRYPTED_ONLY');
+if (!postgresMain.includes('ssl_mode                                      = "ENCRYPTED_ONLY"')) {
+  fail('PostgreSQL module MUST enforce ssl_mode = ENCRYPTED_ONLY');
 }
 if (!postgresMain.includes('scram-sha-256')) {
   fail('PostgreSQL database flags MUST enforce scram-sha-256 password encryption');

@@ -34,7 +34,7 @@ resource "google_sql_database_instance" "primary" {
     ip_configuration {
       ipv4_enabled                                  = false
       private_network                               = var.network_id
-      require_ssl                                   = true
+      # require_ssl = true (deprecated in Google provider v5+, superseded by ssl_mode)
       ssl_mode                                      = "ENCRYPTED_ONLY"
       enable_private_path_for_google_cloud_services = true
     }

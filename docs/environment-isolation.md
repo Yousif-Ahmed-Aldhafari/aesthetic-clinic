@@ -47,7 +47,7 @@ flowchart TD
 
 | Environment Attribute | Development (`development`) | Staging (`staging`) | Production (`production`) |
 | :--- | :--- | :--- | :--- |
-| **Cloud Account / Project** | Local host / Ephemeral CI runner | Dedicated Staging Project (`lamssa-staging-project`) | Dedicated Production Account (`lamssa-prod-account`) |
+| **Cloud Account / Project** | Local host / Ephemeral CI runner | Dedicated Staging Project (`lamssa-staging-sa`) | Dedicated Production Account (`lamssa-production-sa`) |
 | **Network CIDR Block** | `127.0.0.1` / Docker Bridge | `10.100.0.0/16` (Isolated VPC) | `10.200.0.0/16` (Dedicated Multi-AZ VPC) |
 | **Database Instance** | Containerized PostgreSQL 16 | Managed DB (Single AZ / Multi-AZ test) | Multi-AZ Primary + Synchronous Standby + Async DR |
 | **Database Credentials** | Local test passwords (`ci-runtime`) | Dedicated Staging Secret Manager (`google-secret-manager`) | Dedicated Production Secret Manager (`google-secret-manager`) |

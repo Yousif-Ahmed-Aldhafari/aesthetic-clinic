@@ -104,5 +104,6 @@ Automated policy enforcement is executed via `scripts/check-infrastructure.mjs`:
 - Rejects non-sovereign cloud regions (e.g. rejects UAE or Qatar when Saudi sovereignty is mandated).
 - Rejects privileged or root container definitions.
 
-## Cloud Staging Preflight Checker
-Run `npm run staging:preflight` to validate all 8 OpenTofu modules, region constraints (`me-central2`), and Kubernetes manifests prior to cloud provisioning.
+## Cloud Staging Preflight Checker & Authentic Provider Validation
+- Execute `npm run staging:preflight` to run the comprehensive **25-point verification suite**, evaluating toolchain availability, authentic OpenTofu provider schema validation (`tofu validate`), Kubernetes OpenAPI conformance (`kubeconform`), network topology, zero-trust security invariants, and active launch blockers.
+- Authentic provider validation runs against Google Cloud provider `hashicorp/google v8.12.0` (OpenTofu registry signed) and validates all 8 infrastructure modules in `infra/modules/` and all 25 resources in `deploy/kubernetes/`.

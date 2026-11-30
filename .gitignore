@@ -16,3 +16,6 @@ dist-test/
 /var/exports/
 var/
 apps/api/var/
+.terraform/
+*.tfstate
+*.tfstate.*
